@@ -1,0 +1,35 @@
+{
+  "name": "data-viewer",
+  "version": "1.0.0",
+  "description": "Common components for data viewer extensions (Parquet/Avro)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./styles": "./src/styles/index.scss"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "tsc",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "@types/prismjs": "^1.26.6",
+    "@types/react": "^18.x",
+    "@types/react-dom": "^18.3.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.3.1",
+    "@blueprintjs/core": "^6.1.0",
+    "@blueprintjs/icons": "^6.1.0",
+    "@blueprintjs/table": "^6.0.14",
+    "prismjs": "^1.30.0"
+  }
+}
