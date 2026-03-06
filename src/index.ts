@@ -17,7 +17,15 @@ export type { DataViewerAppProps, ThemedDataViewerProps } from './components/Dat
 declare global {
   interface Window {
     vscode?: {
-      postMessage: (message: { type: string; data?: unknown; message?: string; level?: string, isOpen?: boolean, height?: number }) => void;
+      postMessage: (message: {
+        type: string;
+        data?: unknown;
+        message?: string;
+        level?: string;
+        isOpen?: boolean;
+        height?: number;
+        viewMode?: string;
+      }) => void;
     };
   }
 }

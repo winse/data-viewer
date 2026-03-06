@@ -36,8 +36,35 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
     const [viewMode, setViewMode] = useState<'both' | 'schema' | 'records'>('both');
     const [leftWidth, setLeftWidth] = useState(30);
     const [isResizing, setIsResizing] = useState(false);
+    const viewModePreferenceReceivedRef = React.useRef(false);
 
     const { loading, error, schema, records, progress, total, filteredRecords } = data;
+
+    // Listen for initial viewMode from extension
+    React.useEffect(() => {
+        const handleMessage = (event: MessageEvent) => {
+            const message = event.data;
+            if (message && message.type === 'viewModePreference' && message.viewMode) {
+                setViewMode(message.viewMode as 'both' | 'schema' | 'records');
+
+                setTimeout(() => {
+                    viewModePreferenceReceivedRef.current = true;
+                }, 0);
+            }
+        };
+        window.addEventListener('message', handleMessage);
+
+        window.vscode?.postMessage({ type: 'getViewModePreference' });
+
+        return () => window.removeEventListener('message', handleMessage);
+    }, []);
+
+    // Save viewMode when it changes
+    React.useEffect(() => {
+        if (window.vscode && viewModePreferenceReceivedRef.current) {
+            window.vscode.postMessage({ type: 'saveViewModePreference', viewMode });
+        }
+    }, [viewMode]);
 
     const handleMouseMove = React.useCallback((e: MouseEvent) => {
         if (!isResizing) return;

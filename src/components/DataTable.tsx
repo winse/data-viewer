@@ -259,6 +259,10 @@ export const DataTable: React.FC<DataTableProps> = ({
   const [previewHeight, setPreviewHeight] = useState(PREVIEW_DEFAULT_HEIGHT_PERCENT);
   const [isResizingPreview, setIsResizingPreview] = useState(false);
   const previewCodeRef = React.useRef<HTMLElement | null>(null);
+  // Guard: only save state AFTER the extension has sent us the initial state.
+  // Without this, the initial render with isPreviewOpen=false would overwrite
+  // the persisted `true` value before we even receive it from the extension.
+  const previewPreferenceReceivedRef = React.useRef(false);
 
   // Reset when header changes
   useEffect(() => {
@@ -266,18 +270,12 @@ export const DataTable: React.FC<DataTableProps> = ({
     setColumnOrder(header);
   }, [header]);
 
-  // Request saved preview state on mount
-  React.useEffect(() => {
-    if (window.vscode) {
-      window.vscode.postMessage({ type: 'getPreviewState' });
-    }
-  }, []);
-
-  // Listen for preview state from extension
+  // Listen for preview preference and request it on mount
   React.useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       const message = event.data;
-      if (message && message.type === 'previewState') {
+      if (message && message.type === 'previewPreference') {
+        // Apply state first
         setIsPreviewOpen(message.isOpen);
 
         if (message.height !== undefined) {
@@ -294,17 +292,27 @@ export const DataTable: React.FC<DataTableProps> = ({
             setPreviewHeight(normalizedHeight);
           }
         }
+
+        // Delay marking as 'received' to avoid the Save Effect triggering on this initial sync
+        setTimeout(() => {
+          previewPreferenceReceivedRef.current = true;
+        }, 0);
       }
     };
+
     window.addEventListener('message', handleMessage);
+
+    window.vscode?.postMessage({ type: 'getPreviewPreference' });
 
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
-  // Save preview state when it changes (open/close)
+  // Save preview state when it changes (open/close).
+  // Only fires after the extension has sent us the initial state to avoid
+  // overwriting a persisted `true` with the component's initial `false`.
   React.useEffect(() => {
-    if (window.vscode) {
-      window.vscode.postMessage({ type: 'savePreviewState', isOpen: isPreviewOpen, height: previewHeight });
+    if (window.vscode && previewPreferenceReceivedRef.current) {
+      window.vscode.postMessage({ type: 'savePreviewPreference', isOpen: isPreviewOpen, height: previewHeight });
     }
   }, [isPreviewOpen]);
 
@@ -355,7 +363,7 @@ export const DataTable: React.FC<DataTableProps> = ({
 
       // Save height after resize ends
       if (window.vscode) {
-        window.vscode.postMessage({ type: 'savePreviewState', isOpen: isPreviewOpen, height: previewHeight });
+        window.vscode.postMessage({ type: 'savePreviewPreference', isOpen: isPreviewOpen, height: previewHeight });
       }
     };
     window.addEventListener('mousemove', handleMove);
