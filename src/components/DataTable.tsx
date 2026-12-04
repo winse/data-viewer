@@ -1,790 +1,433 @@
-import { Button, Card, Icon, InputGroup, Menu, MenuDivider, MenuItem, Popover, Position, Section, SectionCard, Tag } from '@blueprintjs/core';
-import type { IconName } from '@blueprintjs/icons';
-import { Cell, Column, ColumnHeaderCell, RegionCardinality, Regions, RowHeaderCell, Table, type Region } from '@blueprintjs/table';
-import Prism from 'prismjs';
-import 'prismjs/components/prism-json';
-import React, { useEffect, useMemo, useState } from 'react';
-import { formatCellValue, formatPreviewValue } from '../utils/dataUtils';
+import {
+  Button,
+  ButtonGroup,
+  InputGroup,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  Popover,
+  Position,
+  Tag,
+} from '@blueprintjs/core';
+import {
+  Cell,
+  Column,
+  ColumnHeaderCell,
+  RowHeaderCell,
+  Table,
+  type Region,
+} from '@blueprintjs/table';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useI18n } from '../i18n';
+import type { ColumnStatsResult, SortSpec, ViewerDataMode } from '../protocol/rpc';
+import {
+  formatAsCSV,
+  formatAsJSON,
+  formatAsMarkdownTable,
+  formatAsSqlIn,
+  formatAsTSV,
+} from '../utils/copyFormats';
+import { classifyCellValue, computeColumnStats } from '../utils/dataUtils';
+import { CellPreviewPanel } from './CellPreviewPanel';
+import { ColumnProfilePanel } from './ColumnProfilePanel';
 import { Pagination } from './Pagination';
-
-const PREVIEW_MIN_HEIGHT_PERCENT = 15;
-const PREVIEW_MAX_HEIGHT_PERCENT = 85;
-const PREVIEW_DEFAULT_HEIGHT_PERCENT = 25;
-
-// Simple bar chart for column distribution
-interface ChartProps {
-  data: { value: string; count: number }[];
-  maxCount: number;
-  color?: string;
-}
-
-const BarChart: React.FC<ChartProps> = ({ data, maxCount, color = '#137cbd' }) => {
-  return (
-    <div className="bar-chart">
-      {data.slice(0, 10).map((item, idx) => (
-        <div key={idx} className="bar-chart-row">
-          <span className="bar-chart-label" title={item.value}>{String(item.value).substring(0, 28)}</span>
-          <div className="bar-chart-bar-container">
-            <div
-              className="bar-chart-bar"
-              style={{ width: `${(item.count / maxCount) * 100}%`, backgroundColor: color }}
-            />
-          </div>
-          <span className="bar-chart-percent">
-            {maxCount > 0 ? `${Math.round((item.count / maxCount) * 100)}%` : '0%'}
-          </span>
-          <span className="bar-chart-count">{item.count}</span>
-        </div>
-      ))}
-    </div>
-  );
-};
-
-// Calculate column distribution statistics
-function calculateColumnStats(records: Record<string, unknown>[], columnKey: string): { value: string; count: number }[] {
-  const counts = new Map<string, number>();
-  records.forEach(row => {
-    const val = String(row[columnKey] ?? '(empty)');
-    counts.set(val, (counts.get(val) || 0) + 1);
-  });
-  return Array.from(counts.entries())
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => b.count - a.count);
-}
-
-// Check if column contains numeric data
-function isNumericColumn(records: Record<string, unknown>[], columnKey: string): boolean {
-  const sampleSize = Math.min(records.length, 100);
-  let numericCount = 0;
-  for (let i = 0; i < sampleSize; i++) {
-    const val = records[i][columnKey];
-    if (val !== null && val !== undefined && val !== '' && !isNaN(Number(val))) {
-      numericCount++;
-    }
-  }
-  return numericCount > sampleSize * 0.8;
-}
-
-function inferColumnTypeIcon(records: Record<string, unknown>[], columnKey: string): IconName {
-  const isBinaryLikeValue = (value: unknown): boolean => {
-    if (value instanceof ArrayBuffer) return true;
-    if (ArrayBuffer.isView(value)) return true;
-    if (
-      Array.isArray(value)
-      && value.length > 0
-      && value.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 255)
-    ) {
-      return true;
-    }
-    if (typeof value === 'object' && value !== null) {
-      const record = value as Record<string, unknown>;
-      if (record.type === 'Buffer' && Array.isArray(record.data)) return true;
-      const keys = Object.keys(record);
-      if (
-        keys.length > 0
-        && keys.every((k) => /^\d+$/.test(k))
-        && keys.every((k) => {
-          const n = record[k];
-          return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 255;
-        })
-      ) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  const normalizedColumnKey = columnKey.toLowerCase();
-  if (
-    normalizedColumnKey.includes('bytes')
-    || normalizedColumnKey.includes('buffer')
-    || normalizedColumnKey.includes('binary')
-  ) {
-    return 'binary-number';
-  }
-
-  const sampleSize = Math.min(records.length, 100);
-  const values: unknown[] = [];
-
-  for (let i = 0; i < sampleSize; i++) {
-    const value = records[i]?.[columnKey];
-    if (value !== null && value !== undefined && value !== '') {
-      values.push(value);
-    }
-  }
-
-  if (values.length === 0) return 'citation';
-
-  const hasBinary = values.some((v) => isBinaryLikeValue(v));
-  if (hasBinary) return 'binary-number';
-
-  const hasArray = values.some((v) => Array.isArray(v));
-  if (hasArray) return 'array';
-
-  const hasObject = values.some((v) => typeof v === 'object' && !Array.isArray(v));
-  if (hasObject) return 'curly-braces';
-
-  const hasBoolean = values.some((v) => typeof v === 'boolean');
-  if (hasBoolean) return 'segmented-control';
-
-  const numericValues = values.filter((v) => typeof v === 'number' || (typeof v === 'string' && !isNaN(Number(v))));
-  if (numericValues.length > values.length * 0.8) {
-    const hasFloat = numericValues.some((v) => {
-      const n = Number(v);
-      return Number.isFinite(n) && !Number.isInteger(n);
-    });
-    return hasFloat ? 'floating-point' : 'numerical';
-  }
-
-  const stringValues = values.filter((v) => typeof v === 'string') as string[];
-  if (stringValues.length > 0) {
-    const dateLikeCount = stringValues.filter((s) => {
-      if (Number.isNaN(Date.parse(s))) return false;
-      return /\d{4}-\d{2}-\d{2}/.test(s);
-    }).length;
-
-    if (dateLikeCount > stringValues.length * 0.8) {
-      const hasTime = stringValues.some((s) => s.includes('T') || /\d{2}:\d{2}(:\d{2})?/.test(s));
-      return hasTime ? 'time' : 'calendar';
-    }
-  }
-
-  return 'citation';
-}
-
-function getSchemaTypeIcon(type: unknown): IconName | null {
-  const normalizeType = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value)) {
-      const nonNull = value.filter((v) => !(v === 'null' || (typeof v === 'object' && v !== null && (v as Record<string, unknown>).type === 'null')));
-      if (nonNull.length === 1 && nonNull.length < value.length) {
-        return `${normalizeType(nonNull[0])}?`;
-      }
-      return JSON.stringify(value);
-    }
-    if (value && typeof value === 'object') {
-      const record = value as Record<string, unknown>;
-      const typeValue = record.type;
-      if (typeof typeValue === 'string') {
-        if (typeValue === 'array') {
-          return `${normalizeType(record.items)}[]`;
-        }
-        return typeValue;
-      }
-    }
-    return 'unknown';
-  };
-
-  const normalizedType = normalizeType(type).toLowerCase();
-
-  if (/\bbytes\b/.test(normalizedType) || normalizedType.includes('binary')) return 'binary-number';
-  if (normalizedType.includes('[]') || normalizedType.includes('array') || normalizedType.includes('list')) return 'array';
-  if (normalizedType.includes('record') || normalizedType.includes('struct')) return 'curly-braces';
-  if (normalizedType.includes('map')) return 'map';
-  if (normalizedType.includes('bool')) return 'segmented-control';
-  if (normalizedType.includes('timestamp')) return 'time';
-  if (normalizedType.includes('date')) return 'calendar';
-  if (normalizedType.includes('float') || normalizedType.includes('double') || normalizedType.includes('decimal')) return 'floating-point';
-  if (normalizedType.includes('byte') || normalizedType.includes('short') || normalizedType.includes('int') || normalizedType.includes('long') || normalizedType.includes('uint')) return 'numerical';
-  return null;
-}
-
-function getFieldTypeFromSchema(schema: unknown, columnKey: string): unknown {
-  if (!schema || typeof schema !== 'object') return undefined;
-  const root = schema as Record<string, unknown>;
-  const fields = Array.isArray(root.fields)
-    ? root.fields as Record<string, unknown>[]
-    : Array.isArray(root.children)
-      ? root.children as Record<string, unknown>[]
-      : [];
-  const field = fields.find((f) => f?.name === columnKey);
-  return field?.type;
-}
 
 export interface DataTableProps {
   records: Record<string, unknown>[];
   header: string[];
   filteredRecords: Record<string, unknown>[];
   schema?: unknown;
-  onExport?: (format: 'csv' | 'json') => void;
-  // 是否禁用
   enablePreview?: boolean;
-  pageSizeOptions?: number[];
-  /** 启用虚拟滚动，处理大数据集 */
-  enableVirtualScroll?: boolean;
-  /** 虚拟滚动模式：'paginated' 分页 或 'viewport' 视口 */
-  virtualScrollMode?: 'paginated' | 'viewport';
-  /** 启用列统计图表 */
-  enableColumnCharts?: boolean;
-}
-
-interface PreviewState {
-  rowNumber: number;
-  columnKey: string;
-  value: string;
-  isJson: boolean;
+  mode?: ViewerDataMode;
+  totalMatched?: number;
+  page?: number;
+  pageSize?: number;
+  sort?: SortSpec | null;
+  filters?: Record<string, string>;
+  search?: string;
+  expression?: string;
+  expressionError?: string | null;
+  onPageChange?: (page: number) => void;
+  onPageSizeChange?: (size: number) => void;
+  onSortChange?: (sort: SortSpec | null) => void;
+  onColumnFilterChange?: (column: string, value: string) => void;
+  onSearchChange?: (search: string) => void;
+  onExpressionChange?: (expr: string) => void;
+  onClearFilters?: () => void;
+  onFetchColumnStats?: (column: string) => Promise<ColumnStatsResult>;
+  onStreamExport?: (format: 'csv' | 'json' | 'jsonl', scope: 'filtered' | 'all') => void;
 }
 
 export const DataTable: React.FC<DataTableProps> = ({
   records,
   header,
   filteredRecords,
-  schema,
-  onExport,
   enablePreview = true,
-  pageSizeOptions = [10, 25, 50, 100, 500],
-  enableVirtualScroll = false,
-  virtualScrollMode = 'paginated',
-  enableColumnCharts = true
+  mode = 'client',
+  totalMatched,
+  page: controlledPage,
+  pageSize: controlledPageSize,
+  sort: controlledSort,
+  filters: controlledFilters,
+  search: controlledSearch,
+  expression: controlledExpression,
+  expressionError,
+  onPageChange,
+  onPageSizeChange,
+  onSortChange,
+  onColumnFilterChange,
+  onSearchChange,
+  onExpressionChange,
+  onClearFilters,
+  onFetchColumnStats,
+  onStreamExport,
 }) => {
-  const [sortColumn, setSortColumn] = useState<string | null>(null);
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const { t } = useI18n();
+  const [localPage, setLocalPage] = useState(0);
+  const [localPageSize, setLocalPageSize] = useState(100);
+  const [localSearch, setLocalSearch] = useState('');
+  const [localExpr, setLocalExpr] = useState('');
+  const [pinnedCount, setPinnedCount] = useState(0);
+  const [columnWidths, setColumnWidths] = useState<number[]>([]);
+  const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
+  const [selectedRegions, setSelectedRegions] = useState<Region[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [profileStats, setProfileStats] = useState<ColumnStatsResult | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
 
-  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
-  const [globalSearch, setGlobalSearch] = useState('');
-  const [pageSize, setPageSize] = useState(50);
-  const [currentPage, setCurrentPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const pageSize = controlledPageSize ?? localPageSize;
+  const search = controlledSearch ?? localSearch;
+  const expression = controlledExpression ?? localExpr;
 
-  // Column visibility and order
-  const [visibleColumns, setVisibleColumns] = useState<Set<string>>(new Set(header));
-  const [columnOrder, setColumnOrder] = useState<string[]>(header);
+  const pageRows = useMemo(() => {
+    if (mode === 'streaming') return records;
+    const start = page * pageSize;
+    return filteredRecords.slice(start, start + pageSize);
+  }, [mode, records, filteredRecords, page, pageSize]);
 
-  // Chart panel state
-  const [showChartPanel, setShowChartPanel] = useState(false);
-  const [chartColumn, setChartColumn] = useState<string | null>(null);
+  const effectiveTotal = totalMatched ?? filteredRecords.length;
 
-  // Preview state
-  const [previewState, setPreviewState] = useState<PreviewState | null>(null);
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewHeight, setPreviewHeight] = useState(PREVIEW_DEFAULT_HEIGHT_PERCENT);
-  const [isResizingPreview, setIsResizingPreview] = useState(false);
-  const previewCodeRef = React.useRef<HTMLElement | null>(null);
-  // Guard: only save state AFTER the extension has sent us the initial state.
-  // Without this, the initial render with isPreviewOpen=false would overwrite
-  // the persisted `true` value before we even receive it from the extension.
-  const previewPreferenceReceivedRef = React.useRef(false);
-
-  // Reset when header changes
   useEffect(() => {
-    setVisibleColumns(new Set(header));
-    setColumnOrder(header);
+    setColumnWidths((prev) =>
+      header.map((col, i) => prev[i] ?? Math.min(260, Math.max(120, col.length * 10 + 48))),
+    );
   }, [header]);
 
-  // Listen for preview preference and request it on mount
-  React.useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      const message = event.data;
-      if (message && message.type === 'previewPreference') {
-        // Apply state first
-        setIsPreviewOpen(message.isOpen);
-
-        if (message.height !== undefined) {
-          const rawHeight = Number(message.height);
-          const normalizedHeight = rawHeight > 100
-            ? (rawHeight / window.innerHeight) * 100
-            : rawHeight;
-
-          if (
-            Number.isFinite(normalizedHeight)
-            && normalizedHeight > PREVIEW_MIN_HEIGHT_PERCENT
-            && normalizedHeight < PREVIEW_MAX_HEIGHT_PERCENT
-          ) {
-            setPreviewHeight(normalizedHeight);
-          }
-        }
-
-        // Delay marking as 'received' to avoid the Save Effect triggering on this initial sync
-        setTimeout(() => {
-          previewPreferenceReceivedRef.current = true;
-        }, 0);
+  const copyText = useCallback((text: string, label?: string) => {
+    if (window.vscode) {
+      window.vscode.postMessage({ type: 'copyToClipboard', data: text });
+      if (label) {
+        window.vscode.postMessage({ type: 'showNotification', message: `Copied ${label}`, level: 'info' });
       }
-    };
-
-    window.addEventListener('message', handleMessage);
-
-    window.vscode?.postMessage({ type: 'getPreviewPreference' });
-
-    return () => window.removeEventListener('message', handleMessage);
+    } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => undefined);
+    }
   }, []);
 
-  // Save preview state when it changes (open/close).
-  // Only fires after the extension has sent us the initial state to avoid
-  // overwriting a persisted `true` with the component's initial `false`.
-  React.useEffect(() => {
-    if (window.vscode && previewPreferenceReceivedRef.current) {
-      window.vscode.postMessage({ type: 'savePreviewPreference', isOpen: isPreviewOpen, height: previewHeight });
+  const getSelectedRowsAndCols = useCallback((): { rows: Record<string, unknown>[]; cols: string[] } => {
+    if (selectedRegions.length === 0) {
+      return { rows: pageRows.slice(0, 100), cols: header };
     }
-  }, [isPreviewOpen]);
+    const r = selectedRegions[0];
+    const rStart = r.rows ? r.rows[0] : 0;
+    const rEnd = r.rows ? r.rows[1] : pageRows.length - 1;
+    const cStart = r.cols ? r.cols[0] : 0;
+    const cEnd = r.cols ? r.cols[1] : header.length - 1;
+    return {
+      rows: pageRows.slice(rStart, rEnd + 1),
+      cols: header.slice(cStart, cEnd + 1),
+    };
+  }, [selectedRegions, pageRows, header]);
 
-  // Apply global search + column filters
-  const fullyFilteredRecords = useMemo(() => {
-    let result = filteredRecords;
-
-    // Apply global search
-    if (globalSearch.trim()) {
-      const lowerSearch = globalSearch.toLowerCase();
-      result = result.filter((row) =>
-        Object.values(row).some(val =>
-          String(val ?? '').toLowerCase().includes(lowerSearch)
-        )
-      );
-    }
-
-    // Apply column-specific filters
-    Object.entries(columnFilters).forEach(([col, filterValue]) => {
-      if (filterValue.trim()) {
-        const lowerFilter = filterValue.toLowerCase();
-        result = result.filter((row) =>
-          String(row[col] ?? '').toLowerCase().includes(lowerFilter)
-        );
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedRegions.length > 0) {
+        const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+        if (activeTag === 'input' || activeTag === 'textarea') return;
+        const { rows, cols } = getSelectedRowsAndCols();
+        if (rows.length > 0 && cols.length > 0) {
+          copyText(formatAsTSV(rows, cols, rows.length > 1), 'TSV');
+        }
       }
-    });
-    return result;
-  }, [filteredRecords, globalSearch, columnFilters]);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedRegions, getSelectedRowsAndCols, copyText]);
 
-  // Reset to first page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [globalSearch, columnFilters, filteredRecords]);
-
-  // Preview resizing
-  useEffect(() => {
-    if (!isResizingPreview) return;
-
-    const handleMove = (e: MouseEvent) => {
-      const delta = (e.movementY / window.innerHeight) * 100;
-      setPreviewHeight((prev) => {
-        const next = prev - delta;
-        return Math.max(PREVIEW_MIN_HEIGHT_PERCENT, Math.min(PREVIEW_MAX_HEIGHT_PERCENT, next));
+  const autoFitColumn = useCallback(
+    (colIndex: number) => {
+      const colName = header[colIndex];
+      if (!colName) return;
+      let maxLen = colName.length + 4;
+      for (const row of pageRows.slice(0, 100)) {
+        const c = classifyCellValue(row[colName]);
+        if (c.display.length > maxLen) maxLen = c.display.length;
+      }
+      const nextWidth = Math.min(480, Math.max(96, maxLen * 8 + 28));
+      setColumnWidths((prev) => {
+        const copy = [...prev];
+        copy[colIndex] = nextWidth;
+        return copy;
       });
-    };
-    const handleUp = () => {
-      setIsResizingPreview(false);
+    },
+    [header, pageRows],
+  );
 
-      // Save height after resize ends
-      if (window.vscode) {
-        window.vscode.postMessage({ type: 'savePreviewPreference', isOpen: isPreviewOpen, height: previewHeight });
+  const openColumnProfile = useCallback(
+    async (colName: string) => {
+      setProfileLoading(true);
+      try {
+        const stats = onFetchColumnStats
+          ? await onFetchColumnStats(colName)
+          : computeColumnStats(filteredRecords, colName);
+        setProfileStats(stats);
+      } finally {
+        setProfileLoading(false);
       }
-    };
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleUp);
+    },
+    [onFetchColumnStats, filteredRecords],
+  );
 
-    return () => {
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleUp);
-    };
-  }, [isResizingPreview, isPreviewOpen, previewHeight]);
-
-  useEffect(() => {
-    if (!isPreviewOpen || !previewState?.isJson || !previewCodeRef.current) return;
-
-    const rafId = window.requestAnimationFrame(() => {
-      if (previewCodeRef.current) {
-        Prism.highlightElement(previewCodeRef.current);
-      }
-    });
-
-    return () => window.cancelAnimationFrame(rafId);
-  }, [previewState, isPreviewOpen]);
-
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl/Cmd + F: Focus global search
-      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
-        e.preventDefault();
-
-        const searchInput = document.querySelector('.global-search-input') as HTMLInputElement;
-        searchInput?.focus();
-      }
-      // Escape: Close chart panel
-      if (e.key === 'Escape' && showChartPanel) {
-        setShowChartPanel(false);
-      }
-      // Arrow keys for pagination
-      if (e.key === 'ArrowLeft' && e.altKey) {
-        setCurrentPage(p => Math.max(1, p - 1));
-      }
-      if (e.key === 'ArrowRight' && e.altKey) {
-        setCurrentPage(p => p + 1);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showChartPanel, currentPage]);
-
-  // Apply sorting
-  const sortedRecords = useMemo(() => {
-    if (!sortColumn) return fullyFilteredRecords;
-
-    return [...fullyFilteredRecords].sort((a, b) => {
-      const aVal = a[sortColumn] ?? '';
-      const bVal = b[sortColumn] ?? '';
-      if (aVal < bVal) return sortDirection === 'asc' ? -1 : 1;
-      if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1;
-      return 0;
-    });
-  }, [fullyFilteredRecords, sortColumn, sortDirection]);
-
-  // Apply pagination
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize;
-    return sortedRecords.slice(startIndex, startIndex + pageSize);
-  }, [sortedRecords, currentPage, pageSize]);
-
-  const totalPages = Math.ceil(sortedRecords.length / pageSize);
-
-  const columnTypeIcons = useMemo(() => {
-    const iconMap: Record<string, IconName> = {};
-    header.forEach((col) => {
-      const schemaType = getFieldTypeFromSchema(schema, col);
-      const schemaIcon = getSchemaTypeIcon(schemaType);
-      iconMap[col] = schemaIcon ?? inferColumnTypeIcon(sortedRecords, col);
-    });
-    return iconMap;
-  }, [header, schema, sortedRecords]);
-
-  // Calculate column stats for chart (after sortedRecords is defined)
-  const columnStats = useMemo(() => {
-    if (!chartColumn || !enableColumnCharts) return null;
-
-    const stats = calculateColumnStats(sortedRecords, chartColumn);
-    const maxCount = stats.length > 0 ? stats[0].count : 0;
-    return { stats, maxCount, isNumeric: isNumericColumn(sortedRecords, chartColumn) };
-  }, [sortedRecords, chartColumn, enableColumnCharts]);
-
-  const handleSort = (column: string) => {
-    if (sortColumn === column) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+  const handleSortClick = (colName: string) => {
+    if (!onSortChange) return;
+    if (controlledSort?.column === colName) {
+      if (controlledSort.direction === 'asc') onSortChange({ column: colName, direction: 'desc' });
+      else onSortChange(null);
     } else {
-      setSortColumn(column);
-      setSortDirection('asc');
+      onSortChange({ column: colName, direction: 'asc' });
     }
   };
 
-  const getSortIcon = (column: string) => {
-    if (sortColumn !== column) return undefined;
-
-    return sortDirection === 'asc' ? 'caret-up' : 'caret-down';
-  };
-
-  const handleSelection = (selectedRegions: Region[]) => {
-    if (!enablePreview || !selectedRegions || selectedRegions.length === 0) return;
-
-    const region = selectedRegions[selectedRegions.length - 1];
-    const numRows = paginatedRecords.length;
-    const visibleCols = columnOrder.filter(c => visibleColumns.has(c));
-    const numCols = visibleCols.length;
-    if (numRows === 0 || numCols === 0) return;
-
-    const cellRegion = Regions.getCellRegionFromRegion(region, numRows, numCols);
-    const rowIndex = cellRegion.rows[0];
-    const colIndex = cellRegion.cols[0];
-    const columnKey = visibleCols[colIndex];
-    if (columnKey === undefined) return;
-
-    const value = paginatedRecords[rowIndex]?.[columnKey];
-    const rowNumber = (currentPage - 1) * pageSize + rowIndex + 1;
-    setPreviewState({
-      rowNumber,
-      columnKey,
-      value: formatPreviewValue(value),
-      isJson: value !== null && typeof value === 'object',
-    });
-  };
-
-  const handleColumnFilterChange = (column: string, value: string) => {
-    setColumnFilters((prev) => ({ ...prev, [column]: value }));
-  };
-
-  // Column visibility toggle
-  const toggleColumnVisibility = (column: string) => {
-    setVisibleColumns(prev => {
-      const next = new Set(prev);
-
-      if (next.has(column)) {
-        next.delete(column);
-      } else {
-        next.add(column);
-      }
-      return next;
-    });
-  };
-
-  const showAllColumns = () => {
-    setVisibleColumns(new Set(header));
-  };
-
-  const toggleAllColumns = () => {
-    let columns = new Set(header);
-    visibleColumns.forEach(col => {
-      if (columns.has(col)) {
-        columns.delete(col);
-      }
-    });
-    setVisibleColumns(columns);
-  };
-
-  // Chart panel for selected column
-  const renderChartPanel = () => {
-    if (!showChartPanel || !columnStats) return null;
-    const totalCount = columnStats.stats.reduce((sum, item) => sum + item.count, 0);
-    const topValue = columnStats.stats[0];
+  const renderCell = (rowIndex: number, colIndex: number) => {
+    const colName = header[colIndex];
+    const row = pageRows[rowIndex];
+    const raw = row ? row[colName] : undefined;
+    const classified = classifyCellValue(raw);
 
     return (
-      <Card className="chart-panel" elevation={2}>
-        <div className="chart-panel-header">
-          <div className="chart-panel-title-wrap">
-            <h4>Column Distribution</h4>
-            <div className="chart-panel-subtitle">{chartColumn}</div>
-          </div>
-          <Button minimal icon="cross" onClick={() => setShowChartPanel(false)} title="Close statistics panel" />
+      <Cell
+        interactive
+        tooltip={classified.display}
+        className={`dv-cell dv-cell-${classified.kind}`}
+      >
+        <div
+          className="dv-cell-content"
+          onClick={() => {
+            setSelectedCell({ row: rowIndex, col: colIndex });
+            if (enablePreview) setPreviewOpen(true);
+          }}
+        >
+          {classified.kind === 'null' && <span className="dv-badge-null">NULL</span>}
+          {classified.kind === 'empty' && <span className="dv-badge-empty">&quot;&quot;</span>}
+          {classified.kind === 'boolean' && (
+            <span className={`dv-badge-bool is-${classified.display}`}>{classified.display}</span>
+          )}
+          {classified.kind === 'binary' && (
+            <span className="dv-badge-binary">{classified.display}</span>
+          )}
+          {classified.kind === 'nested' && (
+            <span className="dv-badge-nested" title={classified.display}>
+              {classified.badge} {classified.display}
+            </span>
+          )}
+          {classified.kind === 'union' && (
+            <span className="dv-badge-union">
+              <em>{classified.badge}</em> {classified.display}
+            </span>
+          )}
+          {(classified.kind === 'string' || classified.kind === 'number') && (
+            <span>{classified.display}</span>
+          )}
         </div>
-        <div className="chart-panel-meta">
-          <Tag minimal>Unique: {columnStats.stats.length}</Tag>
-          <Tag minimal>Samples: {totalCount}</Tag>
-          {topValue && <Tag minimal>Top: {topValue.count}</Tag>}
-          {columnStats.isNumeric && <Tag minimal intent="primary">Numeric</Tag>}
-        </div>
-        <div className="chart-panel-body">
-          <BarChart data={columnStats.stats} maxCount={columnStats.maxCount} />
-        </div>
-        <div className="chart-panel-footer">
-          <span>Top 10 values by frequency</span>
-        </div>
-      </Card>
+      </Cell>
     );
   };
 
-  // Get visible columns in order
-  const visibleColumnKeys = columnOrder.filter(c => visibleColumns.has(c));
+  const renderColumnHeader = (colIndex: number) => {
+    const colName = header[colIndex];
+    const isSorted = controlledSort?.column === colName;
+    const activeFilter = controlledFilters?.[colName];
 
-  // Virtual scroll config
-  const virtualNumRows = enableVirtualScroll
-    ? virtualScrollMode === 'viewport' ? Math.min(paginatedRecords.length, 100) : paginatedRecords.length
-    : paginatedRecords.length;
+    const menuRenderer = () => (
+      <Menu>
+        <MenuItem icon="sort-asc" text="Sort Ascending" onClick={() => onSortChange?.({ column: colName, direction: 'asc' })} />
+        <MenuItem icon="sort-desc" text="Sort Descending" onClick={() => onSortChange?.({ column: colName, direction: 'desc' })} />
+        <MenuItem icon="chart" text={t('profile.title')} onClick={() => openColumnProfile(colName)} />
+        <MenuItem icon="arrows-horizontal" text="Auto-fit Width" onClick={() => autoFitColumn(colIndex)} />
+        <MenuDivider />
+        <MenuItem icon="pin" text={t('pin.column')} onClick={() => setPinnedCount(colIndex + 1)} />
+        {pinnedCount > 0 && <MenuItem icon="unpin" text={t('unpin.columns')} onClick={() => setPinnedCount(0)} />}
+        <MenuDivider />
+        <MenuItem
+          icon="clipboard"
+          text={t('copy.sqlIn')}
+          onClick={() => copyText(formatAsSqlIn(colName, pageRows.map((r) => r[colName])), 'SQL IN')}
+        />
+      </Menu>
+    );
+
+    return (
+      <ColumnHeaderCell
+        name={colName}
+        menuRenderer={menuRenderer}
+        nameRenderer={(name) => (
+          <div
+            className="dv-col-header"
+            onClick={() => handleSortClick(colName)}
+            onDoubleClick={() => autoFitColumn(colIndex)}
+          >
+            <span className="dv-col-header-name">{name}</span>
+            {isSorted && <Tag minimal>{controlledSort?.direction === 'asc' ? '↑' : '↓'}</Tag>}
+            {activeFilter && <Tag minimal intent="primary">{activeFilter}</Tag>}
+          </div>
+        )}
+      />
+    );
+  };
+
+  const selectedValue =
+    selectedCell && pageRows[selectedCell.row]
+      ? pageRows[selectedCell.row][header[selectedCell.col]]
+      : undefined;
 
   return (
-    <div className="panel data-table-container">
-      {renderChartPanel()}
-
-      <Section
-        title="Records"
-        icon={<Icon icon="th" size={14} />}
-        className="panel records-section-container"
-        rightElement={
-          <div className="header-right-tools">
-            {/* Global Search */}
-            <InputGroup
-              small
-              leftIcon="search"
-              placeholder="Global search... (Ctrl+F)"
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-              className="global-search-input"
-              style={{ width: 180 }}
-            />
-            {/* Column Charts */}
-            {enableColumnCharts && (
-              <Popover
-                content={
-                  <Menu>
-                    {header.map(h => (
-                      <MenuItem
-                        key={h}
-                        icon={columnTypeIcons[h] ?? 'citation'}
-                        text={h}
-                        onClick={() => {
-                          setChartColumn(h);
-                          setShowChartPanel(true);
-                        }}
-                      />
-                    ))}
-                  </Menu>
-                }
-                position={Position.BOTTOM_RIGHT}
-                minimal
-              >
-                <Button minimal icon="chart" title="Show column distribution chart" />
-              </Popover>
-            )}
-            {/* Column Visibility Menu */}
-            <Popover
-              content={
-                <Menu>
-                  <MenuItem icon="eye-on" text="Show All" onClick={showAllColumns} />
-                  <MenuItem icon="eye-open" text="Toggle All" onClick={toggleAllColumns} />
-                  <MenuDivider />
-                  {header.map(h => (
-                    <MenuItem
-                      key={h}
-                      icon={visibleColumns.has(h) ? 'tick' : 'blank'}
-                      text={h}
-                      onClick={() => toggleColumnVisibility(h)}
-                    />
-                  ))}
-                </Menu>
-              }
-              position={Position.BOTTOM_RIGHT}
-              minimal
-            >
-              <Button minimal icon="column-layout" title="Column visibility" />
-            </Popover>
-            {enablePreview && (
-              <Button
-                minimal
-                icon={isPreviewOpen ? 'eye-open' : 'eye-off'}
-                title={isPreviewOpen ? 'Hide preview' : 'Show preview'}
-                onClick={() => setIsPreviewOpen((prev) => !prev)}
-              />
-            )}
-            <Tag round intent="primary">
-              {sortedRecords.length} / {records.length} records
-            </Tag>
-          </div>
-        }
-      >
-        <SectionCard
-          padded={false}
-          className="panel-card records-section-card"
-        >
-          <div className="table-wrapper">
-            <Table
-              numRows={virtualNumRows}
-              enableRowHeader={true}
-              rowHeaderCellRenderer={(rowIndex) => (
-                <RowHeaderCell name={String((currentPage - 1) * pageSize + rowIndex + 1)} />
-              )}
-              cellRendererDependencies={[paginatedRecords, currentPage, pageSize, visibleColumns]}
-              enableFocusedCell={true}
-              defaultRowHeight={30}
-              defaultColumnWidth={150}
-              minColumnWidth={80}
-              enableColumnResizing={true}
-              enableColumnReordering={false}
-              selectionModes={enablePreview ? [RegionCardinality.CELLS] : [RegionCardinality.FULL_ROWS]}
-              onSelection={handleSelection}
-              enableGhostCells={enableVirtualScroll && virtualScrollMode === 'viewport'}
-            >
-              {visibleColumnKeys.map((columnName) => (
-                <Column
-                  key={columnName}
-                  name={columnName}
-                  cellRenderer={(rowIndex) => {
-                    const columnKey = columnName;
-                    const value = paginatedRecords[rowIndex]?.[columnKey];
-                    const isOdd = rowIndex % 2 !== 0;
-                    const displayValue = formatCellValue(value);
-                    return (
-                      <Cell className={isOdd ? 'odd-row' : ''}>
-                        <div className="cell-content">
-                          <span className="cell-text" title={displayValue}>
-                            {displayValue}
-                          </span>
-                        </div>
-                      </Cell>
-                    );
-                  }}
-                  columnHeaderCellRenderer={() => (
-                    <ColumnHeaderCell
-                      name={columnName.toUpperCase()}
-                      nameRenderer={(name) => (
-                        <div className="th-content" onClick={() => handleSort(columnName)}>
-                          <span>{name}</span>
-                          {getSortIcon(columnName) && (
-                            <Icon icon={getSortIcon(columnName)} size={12} />
-                          )}
-                        </div>
-                      )}
-                    >
-                      <div className="filter-container">
-                        <InputGroup
-                          small
-                          placeholder={`Filter ${columnName}...`}
-                          value={columnFilters[columnName] || ''}
-                          onChange={(e) =>
-                            handleColumnFilterChange(columnName, e.target.value)
-                          }
-                        />
-                      </div>
-                    </ColumnHeaderCell>
-                  )}
-                />
-              ))}
-            </Table>
-          </div>
-
-          {enablePreview && isPreviewOpen && (
-            <>
-              <div
-                className={`record-preview-resizer ${isResizingPreview ? 'is-resizing' : ''}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-
-                  setIsResizingPreview(true);
+    <div className="dv-table-container">
+      <div className="dv-table-toolbar">
+        <InputGroup
+          small
+          leftIcon="search"
+          placeholder={t('search.placeholder')}
+          value={search}
+          onChange={(e) => (onSearchChange ? onSearchChange(e.target.value) : setLocalSearch(e.target.value))}
+          style={{ width: 200 }}
+        />
+        <InputGroup
+          small
+          leftIcon="filter"
+          placeholder={t('expression.placeholder')}
+          value={expression}
+          intent={expressionError ? 'danger' : 'none'}
+          onChange={(e) => (onExpressionChange ? onExpressionChange(e.target.value) : setLocalExpr(e.target.value))}
+          style={{ flex: 1, minWidth: 220 }}
+        />
+        {(search || expression || (controlledFilters && Object.keys(controlledFilters).length > 0)) && (
+          <Button small minimal icon="filter-remove" onClick={() => onClearFilters?.()} />
+        )}
+        <Popover
+          position={Position.BOTTOM_RIGHT}
+          content={
+            <Menu>
+              <MenuItem
+                icon="clipboard"
+                text={t('copy.tsv')}
+                onClick={() => {
+                  const { rows, cols } = getSelectedRowsAndCols();
+                  copyText(formatAsTSV(rows, cols), 'TSV');
                 }}
               />
-              <div className="record-preview">
-                <div
-                  className="record-preview-inner"
-                  style={{ height: `${previewHeight}vh` }}
-                >
-                  <div className="record-preview-header">
-                    <div className="record-preview-title">
-                      <Icon icon="eye-open" size={12} />
-                      <span>Preview</span>
-                      {previewState && (
-                        <Tag minimal>
-                          Row {previewState.rowNumber} - {previewState.columnKey}
-                        </Tag>
-                      )}
-                    </div>
-                    <Button
-                      minimal
-                      small
-                      icon="cross"
-                      onClick={() => setIsPreviewOpen(false)}
-                    />
-                  </div>
-                  <div className="record-preview-body">
-                    {previewState
-                      ? (
-                        <pre className="record-preview-content">
-                          <code
-                            ref={previewCodeRef}
-                            className={previewState.isJson ? 'language-json' : 'language-none'}
-                          >
-                            {previewState.value}
-                          </code>
-                        </pre>
-                      )
-                      : (
-                        <pre className="record-preview-content">
-                          <code className="language-none">
-                            Select a cell to preview its value.
-                          </code>
-                        </pre>
-                      )
-                    }
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-        </SectionCard>
+              <MenuItem
+                icon="code"
+                text={t('copy.json')}
+                onClick={() => {
+                  const { rows, cols } = getSelectedRowsAndCols();
+                  copyText(formatAsJSON(rows, cols), 'JSON');
+                }}
+              />
+              <MenuItem
+                icon="th"
+                text={t('copy.markdown')}
+                onClick={() => {
+                  const { rows, cols } = getSelectedRowsAndCols();
+                  copyText(formatAsMarkdownTable(rows, cols), 'Markdown');
+                }}
+              />
+              <MenuDivider />
+              <MenuItem icon="export" text={`${t('export.csv')} (${t('export.filtered')})`} onClick={() => onStreamExport?.('csv', 'filtered')} />
+              <MenuItem icon="export" text={`${t('export.json')} (${t('export.filtered')})`} onClick={() => onStreamExport?.('json', 'filtered')} />
+              <MenuItem icon="export" text={`${t('export.jsonl')} (${t('export.all')})`} onClick={() => onStreamExport?.('jsonl', 'all')} />
+            </Menu>
+          }
+        >
+          <Button small icon="export" rightIcon="caret-down" text="Copy / Export" />
+        </Popover>
+        {enablePreview && (
+          <ButtonGroup minimal>
+            <Button
+              small
+              active={previewOpen}
+              icon="panel-stats"
+              onClick={() => setPreviewOpen((p) => !p)}
+              title={t('preview.title')}
+            />
+          </ButtonGroup>
+        )}
+      </div>
 
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          pageSize={pageSize}
-          totalRecords={records.length}
-          filteredRecords={sortedRecords.length}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={setPageSize}
-          pageSizeOptions={pageSizeOptions}
+      {expressionError && <div className="dv-expr-error">{expressionError}</div>}
+
+      {(profileLoading || profileStats) && (
+        <ColumnProfilePanel
+          stats={profileStats}
+          loading={profileLoading}
+          onDrillDown={(col, val) => onColumnFilterChange?.(col, val)}
+          onClose={() => setProfileStats(null)}
         />
-      </Section>
+      )}
+
+      <div className="dv-table-grid-wrap">
+        <Table
+          numRows={pageRows.length}
+          numFrozenColumns={Math.min(pinnedCount, header.length)}
+          columnWidths={columnWidths.length === header.length ? columnWidths : undefined}
+          onColumnWidthChanged={(idx, size) =>
+            setColumnWidths((prev) => {
+              const copy = [...prev];
+              copy[idx] = size;
+              return copy;
+            })
+          }
+          onSelection={(regions) => {
+            setSelectedRegions(regions);
+            const first = regions[0];
+            if (first?.rows && first?.cols) {
+              setSelectedCell({ row: first.rows[0], col: first.cols[0] });
+            }
+          }}
+          rowHeaderCellRenderer={(rowIndex) => (
+            <RowHeaderCell name={String(page * pageSize + rowIndex + 1)} />
+          )}
+        >
+          {header.map((colName, colIndex) => (
+            <Column
+              key={colName}
+              name={colName}
+              columnHeaderCellRenderer={() => renderColumnHeader(colIndex)}
+              cellRenderer={(rowIndex) => renderCell(rowIndex, colIndex)}
+            />
+          ))}
+        </Table>
+      </div>
+
+      {enablePreview && previewOpen && selectedCell && (
+        <CellPreviewPanel
+          columnName={header[selectedCell.col] || ''}
+          rowIndex={page * pageSize + selectedCell.row}
+          value={selectedValue}
+          onCopy={(text) => copyText(text, 'Cell value')}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
+
+      <Pagination
+        currentPage={page + 1}
+        totalPages={Math.max(1, Math.ceil(effectiveTotal / pageSize))}
+        pageSize={pageSize}
+        totalRecords={Math.max(effectiveTotal, records.length)}
+        filteredRecords={effectiveTotal}
+        onPageChange={(p) => (onPageChange ? onPageChange(p - 1) : setLocalPage(p - 1))}
+        onPageSizeChange={(s) => (onPageSizeChange ? onPageSizeChange(s) : setLocalPageSize(s))}
+      />
     </div>
   );
 };

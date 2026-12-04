@@ -1,0 +1,130 @@
+import React, { createContext, useContext, useMemo, useState } from 'react';
+
+export type Locale = 'en' | 'zh';
+
+const MESSAGES: Record<Locale, Record<string, string>> = {
+  en: {
+    'mode.client': 'Client Mode',
+    'mode.streaming': 'Streaming Mode',
+    'view.both': 'Split',
+    'view.schema': 'Schema',
+    'view.records': 'Records',
+    'view.metadata': 'Metadata',
+    'search.placeholder': 'Search records...',
+    'expression.placeholder': 'Expression filter (e.g. amount > 100 && status != "FAILED")',
+    'export.csv': 'Export CSV',
+    'export.json': 'Export JSON',
+    'export.jsonl': 'Export JSONL',
+    'export.filtered': 'Filtered rows',
+    'export.all': 'All rows',
+    'copy.tsv': 'Copy as TSV',
+    'copy.json': 'Copy as JSON',
+    'copy.markdown': 'Copy as Markdown',
+    'copy.sqlIn': 'Copy as SQL IN (...)',
+    'pin.column': 'Pin up to this column',
+    'unpin.columns': 'Unpin columns',
+    'preview.title': 'Cell Preview',
+    'preview.tree': 'Tree',
+    'preview.raw': 'Raw',
+    'preview.binary': 'Binary',
+    'preview.timestamp': 'Timestamp',
+    'profile.title': 'Column Profile',
+    'profile.nullRate': 'Null Rate',
+    'profile.distinct': 'Distinct',
+    'profile.min': 'Min',
+    'profile.max': 'Max',
+    'profile.mean': 'Mean',
+    'profile.clickToFilter': 'Click a bar to filter by value',
+    'status.rows': 'rows',
+    'status.matched': 'matched',
+    'status.pruned': 'Row groups pruned',
+    'empty.noRecords': 'No matching records',
+    'loading.data': 'Loading data...',
+    'error.title': 'Failed to load data',
+  },
+  zh: {
+    'mode.client': '内存模式',
+    'mode.streaming': '流式模式',
+    'view.both': '分屏',
+    'view.schema': '结构',
+    'view.records': '数据',
+    'view.metadata': '元数据',
+    'search.placeholder': '搜索记录...',
+    'expression.placeholder': '表达式过滤（如 amount > 100 && status != "FAILED"）',
+    'export.csv': '导出 CSV',
+    'export.json': '导出 JSON',
+    'export.jsonl': '导出 JSONL',
+    'export.filtered': '当前筛选结果',
+    'export.all': '全部行',
+    'copy.tsv': '复制为 TSV',
+    'copy.json': '复制为 JSON',
+    'copy.markdown': '复制为 Markdown 表格',
+    'copy.sqlIn': '复制为 SQL IN (...)',
+    'pin.column': '冻结到此列',
+    'unpin.columns': '取消列冻结',
+    'preview.title': '单元格预览',
+    'preview.tree': '树形',
+    'preview.raw': '源码',
+    'preview.binary': '二进制',
+    'preview.timestamp': '时间戳',
+    'profile.title': '列分布画像',
+    'profile.nullRate': '空值率',
+    'profile.distinct': '唯一值',
+    'profile.min': '最小值',
+    'profile.max': '最大值',
+    'profile.mean': '均值',
+    'profile.clickToFilter': '点击柱条一键过滤该值',
+    'status.rows': '行',
+    'status.matched': '命中',
+    'status.pruned': '已剪枝行组',
+    'empty.noRecords': '无匹配记录',
+    'loading.data': '正在加载数据...',
+    'error.title': '加载失败',
+  },
+};
+
+export function detectLocale(override?: string): Locale {
+  const candidate = (
+    override ||
+    (typeof document !== 'undefined' ? document.documentElement.lang : '') ||
+    (typeof navigator !== 'undefined' ? navigator.language : '') ||
+    'en'
+  ).toLowerCase();
+  return candidate.startsWith('zh') ? 'zh' : 'en';
+}
+
+export function translate(locale: Locale, key: string, fallback?: string): string {
+  return MESSAGES[locale]?.[key] ?? MESSAGES.en[key] ?? fallback ?? key;
+}
+
+interface I18nContextValue {
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+  t: (key: string, fallback?: string) => string;
+}
+
+const I18nContext = createContext<I18nContextValue>({
+  locale: 'en',
+  setLocale: () => undefined,
+  t: (key, fallback) => translate('en', key, fallback),
+});
+
+export const I18nProvider: React.FC<{ initialLocale?: string; children: React.ReactNode }> = ({
+  initialLocale,
+  children,
+}) => {
+  const [locale, setLocale] = useState<Locale>(() => detectLocale(initialLocale));
+  const value = useMemo<I18nContextValue>(
+    () => ({
+      locale,
+      setLocale,
+      t: (key, fallback) => translate(locale, key, fallback),
+    }),
+    [locale],
+  );
+  return React.createElement(I18nContext.Provider, { value }, children);
+};
+
+export function useI18n(): I18nContextValue {
+  return useContext(I18nContext);
+}

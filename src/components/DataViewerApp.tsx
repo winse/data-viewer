@@ -1,222 +1,158 @@
 import {
-    Button,
-    ButtonGroup,
-    Divider,
-    Navbar,
-    NonIdealState,
-    ProgressBar,
-    Spinner,
-    Tag,
+  Button,
+  ButtonGroup,
+  Navbar,
+  NonIdealState,
+  ProgressBar,
+  Spinner,
+  Tag,
 } from '@blueprintjs/core';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { type UseDataViewerReturn } from '../hooks/useDataViewer';
-import { useIsDarkTheme } from '../hooks/useTheme';
+import { useI18n } from '../i18n';
+import { SplitPane } from '../shell/SplitPane';
+import { StatusBar } from '../shell/StatusBar';
+import { ThemedShell } from '../shell/ThemedShell';
 
 export interface DataViewerAppProps {
-    /** Display label, e.g. "Avro" or "Parquet" */
-    label: string;
-    /** Custom schema panel component */
-    schemaPanel: React.ReactNode;
-    /** Custom records panel component */
-    recordsPanel: React.ReactNode;
-    /** Data hook return value */
-    data: UseDataViewerReturn;
+  label: string;
+  schemaPanel: React.ReactNode;
+  recordsPanel: React.ReactNode;
+  metadataPanel?: React.ReactNode;
+  data: UseDataViewerReturn;
 }
-
-/**
- * Generic data viewer shell providing the toolbar, layout modes, and loading/error states.
- * Consumers supply their own schema and records panels.
- */
-export const DataViewerApp: React.FC<DataViewerAppProps> = ({
-    label,
-    schemaPanel,
-    recordsPanel,
-    data,
-}) => {
-    const [viewMode, setViewMode] = useState<'both' | 'schema' | 'records'>('both');
-    const [leftWidth, setLeftWidth] = useState(30);
-    const [isResizing, setIsResizing] = useState(false);
-    const viewModePreferenceReceivedRef = React.useRef(false);
-
-    const { loading, error, schema, records, progress, total, filteredRecords } = data;
-
-    // Listen for initial viewMode from extension
-    React.useEffect(() => {
-        const handleMessage = (event: MessageEvent) => {
-            const message = event.data;
-            if (message && message.type === 'viewModePreference' && message.viewMode) {
-                setViewMode(message.viewMode as 'both' | 'schema' | 'records');
-
-                setTimeout(() => {
-                    viewModePreferenceReceivedRef.current = true;
-                }, 0);
-            }
-        };
-        window.addEventListener('message', handleMessage);
-
-        window.vscode?.postMessage({ type: 'getViewModePreference' });
-
-        return () => window.removeEventListener('message', handleMessage);
-    }, []);
-
-    // Save viewMode when it changes
-    React.useEffect(() => {
-        if (window.vscode && viewModePreferenceReceivedRef.current) {
-            window.vscode.postMessage({ type: 'saveViewModePreference', viewMode });
-        }
-    }, [viewMode]);
-
-    const handleMouseMove = React.useCallback((e: MouseEvent) => {
-        if (!isResizing) return;
-
-        const newWidth = (e.clientX / window.innerWidth) * 100;
-        if (newWidth > 15 && newWidth < 85) {
-            setLeftWidth(newWidth);
-        }
-    }, [isResizing]);
-
-    const handleMouseUp = React.useCallback(() => {
-        setIsResizing(false);
-    }, []);
-
-    React.useEffect(() => {
-        if (isResizing) {
-            window.addEventListener('mousemove', handleMouseMove);
-            window.addEventListener('mouseup', handleMouseUp);
-        }
-
-        return () => {
-            window.removeEventListener('mousemove', handleMouseMove);
-            window.removeEventListener('mouseup', handleMouseUp);
-        };
-    }, [isResizing, handleMouseMove, handleMouseUp]);
-
-    const handleExport = (format: 'csv' | 'json') => {
-        if (window.vscode) {
-            window.vscode.postMessage({
-                type: format === 'csv' ? 'exportCSV' : 'exportJSON',
-                data: filteredRecords,
-            });
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className="loading-container">
-                <Spinner size={50} />
-                <div className="loading-text">Loading {label} data...</div>
-
-                {progress > 0 && progress < total && (
-                    <ProgressBar
-                        value={total > 0 ? progress / total : 0}
-                        intent="primary"
-                        stripes={false}
-                    />
-                )}
-
-                <Tag minimal>
-                    {progress} / {total}
-                </Tag>
-            </div>
-        );
-    }
-
-    if (error) {
-        return (
-            <NonIdealState
-                icon="error"
-                title={`Error Loading ${label} File`}
-                description={error}
-            />
-        );
-    }
-
-    if (!schema && !records.length) {
-        return (
-            <NonIdealState
-                icon="search"
-                title="No Data"
-                description={`No ${label} data found in this file.`}
-            />
-        );
-    }
-
-    return (
-        <div
-            className="app-container"
-            style={{ '--left-width': `${leftWidth}%` } as React.CSSProperties}
-        >
-            <Navbar className="app-navbar">
-                <Navbar.Group align="left">
-                    <ButtonGroup>
-                        <Button
-                            icon="exchange"
-                            active={viewMode === 'both'}
-                            onClick={() => setViewMode('both')}
-                            title="Split View"
-                        />
-                        <Button
-                            icon="document"
-                            active={viewMode === 'schema'}
-                            onClick={() => setViewMode('schema')}
-                            title="Schema ONLY"
-                        />
-                        <Button
-                            icon="th"
-                            active={viewMode === 'records'}
-                            onClick={() => setViewMode('records')}
-                            title="Records ONLY"
-                        />
-                    </ButtonGroup>
-                </Navbar.Group>
-                <Navbar.Group align="right">
-                    <ButtonGroup minimal>
-                        <Button icon="export" intent="primary" onClick={() => handleExport('csv')}  >
-                            CSV
-                        </Button>
-                        <Button icon="code" intent="primary" onClick={() => handleExport('json')}  >
-                            JSON
-                        </Button>
-                    </ButtonGroup>
-                </Navbar.Group>
-            </Navbar>
-
-            <div className={`main-content mode-${viewMode}`}>
-                {(viewMode === 'both' || viewMode === 'schema') && (
-                    <div className="panel schema-section">
-                        {schemaPanel}
-                    </div>
-                )}
-
-                {viewMode === 'both' && (
-                    <Divider
-                        className={`resize-divider ${isResizing ? 'is-resizing' : ''}`}
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-
-                            setIsResizing(true);
-                        }}
-                    />
-                )}
-
-                {(viewMode === 'both' || viewMode === 'records') && (
-                    <div className="panel records-section">
-                        {recordsPanel}
-                    </div>
-                )}
-            </div>
-        </div>
-    );
-};
 
 export interface ThemedDataViewerProps {
-    children: React.ReactNode;
+  children: React.ReactNode;
+  locale?: string;
 }
 
-/**
- * Wraps children with the correct Blueprint dark/light theme class based on VS Code theme.
- */
-export const ThemedDataViewer: React.FC<ThemedDataViewerProps> = ({ children }) => {
-    const isDark = useIsDarkTheme();
-    return <div className={isDark ? 'bp6-dark' : ''}>{children}</div>;
+export const ThemedDataViewer: React.FC<ThemedDataViewerProps> = ({ children, locale }) => (
+  <ThemedShell locale={locale}>{children}</ThemedShell>
+);
+
+export const DataViewerApp: React.FC<DataViewerAppProps> = ({
+  label,
+  schemaPanel,
+  recordsPanel,
+  metadataPanel,
+  data,
+}) => {
+  const { t, locale, setLocale } = useI18n();
+  const [viewMode, setViewMode] = useState<'both' | 'schema' | 'records' | 'metadata'>('both');
+  const viewModePreferenceReceivedRef = React.useRef(false);
+
+  const { loading, fetchingPage, error, progress, total, totalMatched, mode, prunedRowGroups, totalRowGroups } = data;
+
+  React.useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const message = event.data;
+      if (message && message.type === 'viewModePreference' && message.viewMode) {
+        setViewMode(message.viewMode);
+        setTimeout(() => {
+          viewModePreferenceReceivedRef.current = true;
+        }, 0);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    window.vscode?.postMessage({ type: 'getViewModePreference' });
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
+  React.useEffect(() => {
+    if (window.vscode && viewModePreferenceReceivedRef.current && viewMode !== 'metadata') {
+      window.vscode.postMessage({ type: 'saveViewModePreference', viewMode });
+    }
+  }, [viewMode]);
+
+  const statusItems = useMemo(() => {
+    const items = [
+      {
+        id: 'mode',
+        content: (
+          <Tag minimal intent={mode === 'streaming' ? 'primary' : 'none'}>
+            {mode === 'streaming' ? t('mode.streaming') : t('mode.client')}
+          </Tag>
+        ),
+      },
+      {
+        id: 'rows',
+        content: `${totalMatched.toLocaleString()} / ${total.toLocaleString()} ${t('status.rows')}`,
+      },
+    ];
+    if (prunedRowGroups !== undefined && totalRowGroups !== undefined) {
+      items.push({
+        id: 'pruned',
+        content: `${t('status.pruned')}: ${prunedRowGroups}/${totalRowGroups}`,
+      });
+    }
+    return items;
+  }, [mode, total, totalMatched, prunedRowGroups, totalRowGroups, t]);
+
+  if (loading) {
+    return (
+      <div className="dv-loading-state">
+        <Spinner size={36} />
+        <p>{t('loading.data')}</p>
+        {progress > 0 && <ProgressBar value={Math.min(1, progress / 100)} />}
+      </div>
+    );
+  }
+
+  if (error) {
+    return <NonIdealState icon="error" title={t('error.title')} description={error} />;
+  }
+
+  return (
+    <div className="dv-app-shell">
+      <Navbar className="dv-navbar">
+        <Navbar.Group>
+          <Navbar.Heading>
+            <strong>{label} Explorer</strong>
+          </Navbar.Heading>
+          <Tag minimal intent={mode === 'streaming' ? 'primary' : 'none'} style={{ marginLeft: 8 }}>
+            {mode === 'streaming' ? t('mode.streaming') : t('mode.client')}
+          </Tag>
+          {fetchingPage && <Spinner size={16} style={{ marginLeft: 8 }} />}
+        </Navbar.Group>
+        <Navbar.Group align="right">
+          <ButtonGroup minimal>
+            <Button small active={viewMode === 'both'} onClick={() => setViewMode('both')}>
+              {t('view.both')}
+            </Button>
+            <Button small active={viewMode === 'schema'} onClick={() => setViewMode('schema')}>
+              {t('view.schema')}
+            </Button>
+            <Button small active={viewMode === 'records'} onClick={() => setViewMode('records')}>
+              {t('view.records')}
+            </Button>
+            {metadataPanel && (
+              <Button small active={viewMode === 'metadata'} onClick={() => setViewMode('metadata')}>
+                {t('view.metadata')}
+              </Button>
+            )}
+          </ButtonGroup>
+          <Button
+            small
+            minimal
+            style={{ marginLeft: 8 }}
+            onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}
+          >
+            {locale === 'zh' ? 'EN' : '中文'}
+          </Button>
+        </Navbar.Group>
+      </Navbar>
+
+      <div className="dv-app-body">
+        {viewMode === 'both' && (
+          <SplitPane primary={schemaPanel} secondary={recordsPanel} initialPrimaryPercent={28} />
+        )}
+        {viewMode === 'schema' && <div className="dv-full-pane">{schemaPanel}</div>}
+        {viewMode === 'records' && <div className="dv-full-pane">{recordsPanel}</div>}
+        {viewMode === 'metadata' && metadataPanel && <div className="dv-full-pane">{metadataPanel}</div>}
+      </div>
+
+      <StatusBar items={statusItems} />
+    </div>
+  );
 };
