@@ -78,9 +78,10 @@ export function useDataViewer(
   const rpcRef = useRef<VscodeRpcClient | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamingInitializedRef = useRef(false);
+  const skipNextFetchRef = useRef(false);
 
   useEffect(() => {
-    const rpc = createVscodeRpcClient();
+    const rpc = createVscodeRpcClient({ defaultTimeoutMs: 60000 });
     rpcRef.current = rpc;
 
     const handleMessage = (event: MessageEvent) => {
@@ -121,36 +122,44 @@ export function useDataViewer(
 
     if (enableStreaming && window.vscode) {
       rpc
-        .call('metadata.get', undefined, { timeoutMs: 2500 })
+        .call('metadata.get', undefined, { timeoutMs: 60000 })
         .then((meta) => {
           streamingInitializedRef.current = true;
+          const initialPageSize = meta.pageSize ?? options.defaultPageSize ?? 100;
           setSchema(meta.schema);
           setHeader(meta.header);
           setTotal(meta.totalRows);
           setTotalMatched(meta.totalRows);
           setMode(meta.mode);
-          if (meta.pageSize) setPageSizeState(meta.pageSize);
+          setPageSizeState(initialPageSize);
           if (meta.metadata) setMetadata(meta.metadata);
-          if (meta.mode === 'streaming') {
-            return rpc.call('rows.fetch', { offset: 0, limit: meta.pageSize ?? pageSize }).then((res) => {
-              setRecords(res.rows);
-              setTotalMatched(res.totalMatched);
-              setPrunedRowGroups(res.prunedRowGroups);
-              setTotalRowGroups(res.totalRowGroups);
-              setLoading(false);
-              setError(null);
-            });
-          }
-          return rpc.call('rows.fetch', { offset: 0, limit: Math.max(meta.totalRows, 1) }).then((res) => {
+          // Render Schema & Metadata immediately without blocking on rows!
+          setLoading(false);
+          setError(null);
+
+          const fetchLimit = meta.mode === 'streaming' ? initialPageSize : Math.max(meta.totalRows, 1);
+          skipNextFetchRef.current = true;
+          setFetchingPage(true);
+          return rpc.call('rows.fetch', { offset: 0, limit: fetchLimit }, { timeoutMs: 60000 }).then((res) => {
             setRecords(res.rows);
             setTotalMatched(res.totalMatched);
-            setLoading(false);
-            setError(null);
+            setPrunedRowGroups(res.prunedRowGroups);
+            setTotalRowGroups(res.totalRowGroups);
+            setFetchingPage(false);
           });
         })
-        .catch(() => {
+        .catch((err) => {
+          setFetchingPage(false);
           if (!streamingInitializedRef.current) {
-            window.vscode?.postMessage({ type: 'getData' });
+            if (err?.code === 'HOST_ERROR') {
+              setError(err.message || 'Failed to read file metadata');
+              setLoading(false);
+            } else {
+              window.vscode?.postMessage({ type: 'getData' });
+            }
+          } else {
+            setError(err?.message || String(err));
+            setLoading(false);
           }
         });
     } else {
@@ -172,7 +181,7 @@ export function useDataViewer(
       abortRef.current = ctrl;
       setFetchingPage(true);
       rpcRef.current
-        .call('rows.fetch', params, { signal: ctrl.signal })
+        .call('rows.fetch', params, { signal: ctrl.signal, timeoutMs: 60000 })
         .then((res) => {
           setRecords(res.rows);
           setTotalMatched(res.totalMatched);
@@ -192,6 +201,10 @@ export function useDataViewer(
 
   useEffect(() => {
     if (mode !== 'streaming' || !streamingInitializedRef.current) return;
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      return;
+    }
     fetchStreamingSlice({
       offset: page * pageSize,
       limit: pageSize,

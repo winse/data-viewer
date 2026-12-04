@@ -1,5 +1,6 @@
-import { Button, ButtonGroup, HTMLSelect, Tag, Text } from '@blueprintjs/core';
+import { Button, HTMLSelect } from '@blueprintjs/core';
 import React from 'react';
+import { useI18n } from '../i18n';
 
 export interface PaginationProps {
   currentPage: number;
@@ -20,71 +21,67 @@ export const Pagination: React.FC<PaginationProps> = ({
   filteredRecords,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions = [10, 25, 50, 100, 500]
+  pageSizeOptions = [50, 100, 200, 500],
 }) => {
+  const { t } = useI18n();
+  const safeTotalPages = Math.max(1, totalPages);
+  const isFiltered = filteredRecords !== totalRecords;
+
   return (
-    <div className="panel-footer pagination" style={{ flexShrink: 0 }}>
-      <div className="pagination-left">
-        <Text className="page-size-label">Page Size</Text>
+    <div className="dv-pagination">
+      <div className="dv-pagination-left">
+        <span className="dv-pagination-label">{t('pagination.pageSize')}</span>
         <HTMLSelect
-          value={pageSize}
-          onChange={(e) => {
-            onPageSizeChange(Number(e.target.value));
-            onPageChange(1);
-          }}
-          options={pageSizeOptions}
           minimal
+          value={pageSize}
+          options={pageSizeOptions.map((n) => ({ label: String(n), value: n }))}
+          onChange={(e) => onPageSizeChange(Number(e.currentTarget.value))}
+          className="dv-pagination-select"
         />
       </div>
 
-      <div className="pagination-center">
-        <ButtonGroup minimal>
-          <Button
-            icon="double-chevron-left"
-            disabled={currentPage === 1}
-            onClick={() => onPageChange(1)}
-            title="First Page"
-          >
-            First
-          </Button>
-          <Button
-            icon="chevron-left"
-            disabled={currentPage === 1}
-            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-            title="Previous Page"
-          >
-            Prev
-          </Button>
-
-          <Button active intent="primary">{currentPage}</Button>
-
-          <Button
-            rightIcon="chevron-right"
-            disabled={currentPage === totalPages || totalPages === 0}
-            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-            title="Next Page"
-          >
-            Next
-          </Button>
-          <Button
-            rightIcon="double-chevron-right"
-            disabled={currentPage === totalPages || totalPages === 0}
-            onClick={() => onPageChange(totalPages)}
-            title="Last Page"
-          >
-            Last
-          </Button>
-        </ButtonGroup>
+      <div className="dv-pagination-center">
+        <Button
+          minimal
+          small
+          icon="double-chevron-left"
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(1)}
+        />
+        <Button
+          minimal
+          small
+          icon="chevron-left"
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(currentPage - 1)}
+        />
+        <span className="dv-pagination-indicator">
+          <strong>{currentPage}</strong>
+          <span className="dv-pagination-sep">/</span>
+          <span>{safeTotalPages}</span>
+        </span>
+        <Button
+          minimal
+          small
+          icon="chevron-right"
+          disabled={currentPage >= safeTotalPages}
+          onClick={() => onPageChange(currentPage + 1)}
+        />
+        <Button
+          minimal
+          small
+          icon="double-chevron-right"
+          disabled={currentPage >= safeTotalPages}
+          onClick={() => onPageChange(safeTotalPages)}
+        />
       </div>
 
-      <div className="pagination-right">
-        <Tag className="pagination-total">
-          Total: {filteredRecords} records ({totalPages} pages)
-          {filteredRecords !== totalRecords && ` / ${totalRecords} total`}
-        </Tag>
-        <Tag className="pagination-total-compact">
-          {filteredRecords}({totalPages})
-        </Tag>
+      <div className="dv-pagination-right">
+        <span className="dv-pagination-count">
+          {isFiltered
+            ? `${filteredRecords.toLocaleString()} / ${totalRecords.toLocaleString()} ${t('pagination.total')}`
+            : `${totalRecords.toLocaleString()} ${t('pagination.total')}`}
+        </span>
       </div>
     </div>
   );

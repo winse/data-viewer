@@ -1,17 +1,14 @@
 import {
   Button,
-  ButtonGroup,
-  Navbar,
+  Icon,
   NonIdealState,
   ProgressBar,
   Spinner,
-  Tag,
 } from '@blueprintjs/core';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { type UseDataViewerReturn } from '../hooks/useDataViewer';
 import { useI18n } from '../i18n';
 import { SplitPane } from '../shell/SplitPane';
-import { StatusBar } from '../shell/StatusBar';
 import { ThemedShell } from '../shell/ThemedShell';
 
 export interface DataViewerAppProps {
@@ -65,34 +62,10 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
     }
   }, [viewMode]);
 
-  const statusItems = useMemo(() => {
-    const items = [
-      {
-        id: 'mode',
-        content: (
-          <Tag minimal intent={mode === 'streaming' ? 'primary' : 'none'}>
-            {mode === 'streaming' ? t('mode.streaming') : t('mode.client')}
-          </Tag>
-        ),
-      },
-      {
-        id: 'rows',
-        content: `${totalMatched.toLocaleString()} / ${total.toLocaleString()} ${t('status.rows')}`,
-      },
-    ];
-    if (prunedRowGroups !== undefined && totalRowGroups !== undefined) {
-      items.push({
-        id: 'pruned',
-        content: `${t('status.pruned')}: ${prunedRowGroups}/${totalRowGroups}`,
-      });
-    }
-    return items;
-  }, [mode, total, totalMatched, prunedRowGroups, totalRowGroups, t]);
-
   if (loading) {
     return (
       <div className="dv-loading-state">
-        <Spinner size={36} />
+        <Spinner size={32} />
         <p>{t('loading.data')}</p>
         {progress > 0 && <ProgressBar value={Math.min(1, progress / 100)} />}
       </div>
@@ -105,54 +78,84 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
 
   return (
     <div className="dv-app-shell">
-      <Navbar className="dv-navbar">
-        <Navbar.Group>
-          <Navbar.Heading>
-            <strong>{label} Explorer</strong>
-          </Navbar.Heading>
-          <Tag minimal intent={mode === 'streaming' ? 'primary' : 'none'} style={{ marginLeft: 8 }}>
+      <header className="dv-topbar">
+        <div className="dv-topbar-left">
+          <Icon icon="th" size={14} className="dv-topbar-icon" />
+          <span className="dv-topbar-title">{label} Explorer</span>
+          <span className={`dv-mode-pill is-${mode}`}>
+            <span className="dv-mode-dot" />
             {mode === 'streaming' ? t('mode.streaming') : t('mode.client')}
-          </Tag>
-          {fetchingPage && <Spinner size={16} style={{ marginLeft: 8 }} />}
-        </Navbar.Group>
-        <Navbar.Group align="right">
-          <ButtonGroup minimal>
-            <Button small active={viewMode === 'both'} onClick={() => setViewMode('both')}>
-              {t('view.both')}
-            </Button>
-            <Button small active={viewMode === 'schema'} onClick={() => setViewMode('schema')}>
-              {t('view.schema')}
-            </Button>
-            <Button small active={viewMode === 'records'} onClick={() => setViewMode('records')}>
-              {t('view.records')}
-            </Button>
+          </span>
+          <span className="dv-topbar-stat">
+            {totalMatched === total
+              ? `${total.toLocaleString()} ${t('status.rows')}`
+              : `${totalMatched.toLocaleString()} / ${total.toLocaleString()} ${t('status.rows')}`}
+          </span>
+          {prunedRowGroups !== undefined && prunedRowGroups > 0 && totalRowGroups !== undefined && (
+            <span className="dv-topbar-stat">
+              {t('status.pruned')}: {prunedRowGroups}/{totalRowGroups}
+            </span>
+          )}
+          {fetchingPage && <Spinner size={14} />}
+        </div>
+
+        <div className="dv-topbar-right">
+          <div className="dv-segmented">
+            <button
+              type="button"
+              className={`dv-seg-btn ${viewMode === 'both' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('both')}
+            >
+              <Icon icon="layout-grid" size={12} />
+              <span>{t('view.both')}</span>
+            </button>
+            <button
+              type="button"
+              className={`dv-seg-btn ${viewMode === 'schema' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('schema')}
+            >
+              <Icon icon="diagram-tree" size={12} />
+              <span>{t('view.schema')}</span>
+            </button>
+            <button
+              type="button"
+              className={`dv-seg-btn ${viewMode === 'records' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('records')}
+            >
+              <Icon icon="th-list" size={12} />
+              <span>{t('view.records')}</span>
+            </button>
             {metadataPanel && (
-              <Button small active={viewMode === 'metadata'} onClick={() => setViewMode('metadata')}>
-                {t('view.metadata')}
-              </Button>
+              <button
+                type="button"
+                className={`dv-seg-btn ${viewMode === 'metadata' ? 'is-active' : ''}`}
+                onClick={() => setViewMode('metadata')}
+              >
+                <Icon icon="info-sign" size={12} />
+                <span>{t('view.metadata')}</span>
+              </button>
             )}
-          </ButtonGroup>
+          </div>
+
           <Button
             small
             minimal
-            style={{ marginLeft: 8 }}
+            className="dv-lang-btn"
             onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}
           >
             {locale === 'zh' ? 'EN' : '中文'}
           </Button>
-        </Navbar.Group>
-      </Navbar>
+        </div>
+      </header>
 
       <div className="dv-app-body">
         {viewMode === 'both' && (
-          <SplitPane primary={schemaPanel} secondary={recordsPanel} initialPrimaryPercent={28} />
+          <SplitPane primary={schemaPanel} secondary={recordsPanel} initialPrimaryPercent={24} />
         )}
         {viewMode === 'schema' && <div className="dv-full-pane">{schemaPanel}</div>}
         {viewMode === 'records' && <div className="dv-full-pane">{recordsPanel}</div>}
         {viewMode === 'metadata' && metadataPanel && <div className="dv-full-pane">{metadataPanel}</div>}
       </div>
-
-      <StatusBar items={statusItems} />
     </div>
   );
 };

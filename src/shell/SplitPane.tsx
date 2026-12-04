@@ -13,9 +13,9 @@ export interface SplitPaneProps {
 
 export const SplitPane: React.FC<SplitPaneProps> = ({
   direction = 'horizontal',
-  initialPrimaryPercent = 30,
-  minPrimaryPercent = 15,
-  maxPrimaryPercent = 75,
+  initialPrimaryPercent = 24,
+  minPrimaryPercent = 14,
+  maxPrimaryPercent = 65,
   primary,
   secondary,
   onResizeEnd,
@@ -73,7 +73,8 @@ export const SplitPane: React.FC<SplitPaneProps> = ({
         className="dv-split-primary"
         style={{
           [isHorizontal ? 'width' : 'height']: `${percent}%`,
-          overflow: 'auto',
+          minWidth: isHorizontal ? 190 : undefined,
+          overflow: 'hidden',
           flexShrink: 0,
         }}
       >
@@ -84,11 +85,6 @@ export const SplitPane: React.FC<SplitPaneProps> = ({
         role="separator"
         aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
         onMouseDown={() => setDragging(true)}
-        style={{
-          [isHorizontal ? 'width' : 'height']: '5px',
-          cursor: isHorizontal ? 'col-resize' : 'row-resize',
-          flexShrink: 0,
-        }}
       />
       <div className="dv-split-secondary" style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
         {secondary}
