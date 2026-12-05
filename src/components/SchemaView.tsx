@@ -300,11 +300,17 @@ export const SchemaView: React.FC<SchemaViewProps> = ({
         <>
           <Button
             minimal
-            icon={viewMode === 'fields' ? 'list' : 'code'}
+            small
+            icon={<Icon icon={viewMode === 'fields' ? 'list' : 'code'} size={12} />}
             title={viewMode === 'fields' ? 'Switch to JSON' : 'Switch to fields'}
             onClick={() => setViewMode(prev => (prev === 'fields' ? 'json' : 'fields'))}
           />
-          <Button minimal icon="duplicate" onClick={handleCopySchema} />
+          <Button
+            minimal
+            small
+            icon={<Icon icon="duplicate" size={12} />}
+            onClick={handleCopySchema}
+          />
         </>
       )}
       className="panel schema-section-container"

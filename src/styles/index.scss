@@ -8,12 +8,12 @@
 /* Main App styles */
 * {
     box-sizing: border-box;
-
-    &:focus {
-        outline: none !important;
-        box-shadow: none !important;
-    }
 }
+
+/* Do not globally reset :focus outline/box-shadow here: Blueprint inputs draw
+   their focus ring with box-shadow, so a global reset makes the search/filter
+   inputs appear to lose their border when clicked. FocusStyleManager already
+   hides focus rings for mouse interactions. */
 
 body {
     margin: 0;

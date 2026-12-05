@@ -25,6 +25,8 @@ export const SplitPane: React.FC<SplitPaneProps> = ({
   const [percent, setPercent] = useState(initialPrimaryPercent);
   const [dragging, setDragging] = useState(false);
 
+  const isHorizontal = direction === 'horizontal';
+
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!dragging || !containerRef.current) return;
@@ -45,17 +47,32 @@ export const SplitPane: React.FC<SplitPaneProps> = ({
     onResizeEnd?.(percent);
   }, [dragging, onResizeEnd, percent]);
 
+  // Prevent the browser's default mousedown behaviour (starting a text
+  // selection drag) when grabbing the handle.
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setDragging(true);
+  }, []);
+
   useEffect(() => {
     if (!dragging) return;
+
+    // While dragging, suppress text selection and keep the resize cursor even
+    // when the pointer leaves the thin handle.
+    const previousUserSelect = document.body.style.userSelect;
+    const previousCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = isHorizontal ? 'col-resize' : 'row-resize';
+
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
     return () => {
+      document.body.style.userSelect = previousUserSelect;
+      document.body.style.cursor = previousCursor;
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [dragging, handleMouseMove, handleMouseUp]);
-
-  const isHorizontal = direction === 'horizontal';
+  }, [dragging, isHorizontal, handleMouseMove, handleMouseUp]);
 
   return (
     <div
@@ -84,7 +101,7 @@ export const SplitPane: React.FC<SplitPaneProps> = ({
         className="dv-split-handle"
         role="separator"
         aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
-        onMouseDown={() => setDragging(true)}
+        onMouseDown={handleMouseDown}
       />
       <div className="dv-split-secondary" style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
         {secondary}

@@ -1,6 +1,6 @@
 {
   "name": "@winse/data-viewer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Common components for data viewer extensions (Parquet/Avro)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

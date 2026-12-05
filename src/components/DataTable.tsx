@@ -87,6 +87,7 @@ export const DataTable: React.FC<DataTableProps> = ({
   const [localPageSize, setLocalPageSize] = useState(100);
   const [localSearch, setLocalSearch] = useState('');
   const [localExpr, setLocalExpr] = useState('');
+  const [activeInput, setActiveInput] = useState<'search' | 'filter' | null>(null);
   const [pinnedCount, setPinnedCount] = useState(0);
   const [columnWidths, setColumnWidths] = useState<number[]>([]);
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
@@ -99,6 +100,47 @@ export const DataTable: React.FC<DataTableProps> = ({
   const pageSize = controlledPageSize ?? localPageSize;
   const search = controlledSearch ?? localSearch;
   const expression = controlledExpression ?? localExpr;
+
+  const updateSearch = (value: string) => {
+    if (onSearchChange) onSearchChange(value);
+    else setLocalSearch(value);
+  };
+
+  const updateExpression = (value: string) => {
+    if (onExpressionChange) onExpressionChange(value);
+    else setLocalExpr(value);
+  };
+
+  const handleSearchToggle = () => {
+    if (activeInput === 'search') {
+      // Closing the search box also clears the query.
+      updateSearch('');
+      setActiveInput(null);
+    } else {
+      if (activeInput === 'filter') updateExpression('');
+      setActiveInput('search');
+    }
+  };
+
+  const handleFilterToggle = () => {
+    if (activeInput === 'filter') {
+      // Closing the filter box also clears the expression.
+      updateExpression('');
+      setActiveInput(null);
+    } else {
+      if (activeInput === 'search') updateSearch('');
+      setActiveInput('filter');
+    }
+  };
+
+  const handleClearAll = () => {
+    if (onClearFilters) onClearFilters();
+    else {
+      updateSearch('');
+      updateExpression('');
+    }
+    setActiveInput(null);
+  };
 
   const pageRows = useMemo(() => {
     if (mode === 'streaming') return records;
@@ -291,30 +333,62 @@ export const DataTable: React.FC<DataTableProps> = ({
       ? pageRows[selectedCell.row][header[selectedCell.col]]
       : undefined;
 
+  const togglePreview = useCallback(() => {
+    // If there is no cell selection yet, select the first cell so the preview
+    // panel actually has something to show when opened from the toolbar.
+    if (!previewOpen && selectedCell == null && pageRows.length > 0 && header.length > 0) {
+      setSelectedCell({ row: 0, col: 0 });
+    }
+    setPreviewOpen((open) => !open);
+  }, [previewOpen, selectedCell, pageRows.length, header.length]);
+
   return (
     <div className="dv-table-container">
       <div className="dv-table-toolbar">
-        <InputGroup
+        <Button
           small
-          leftIcon="search"
-          placeholder={t('search.placeholder')}
-          value={search}
-          onChange={(e) => (onSearchChange ? onSearchChange(e.target.value) : setLocalSearch(e.target.value))}
-          style={{ width: 200 }}
+          minimal
+          icon="search"
+          active={activeInput === 'search'}
+          title={t('search.title')}
+          aria-label={t('search.title')}
+          onClick={handleSearchToggle}
         />
-        <InputGroup
+        <Button
           small
-          leftIcon="filter"
-          placeholder={t('expression.placeholder')}
-          value={expression}
-          intent={expressionError ? 'danger' : 'none'}
-          onChange={(e) => (onExpressionChange ? onExpressionChange(e.target.value) : setLocalExpr(e.target.value))}
-          style={{ flex: 1, minWidth: 220 }}
+          minimal
+          icon="filter"
+          active={activeInput === 'filter'}
+          title={t('filter.title')}
+          aria-label={t('filter.title')}
+          onClick={handleFilterToggle}
         />
-        {(search || expression || (controlledFilters && Object.keys(controlledFilters).length > 0)) && (
-          <Button small minimal icon="filter-remove" onClick={() => onClearFilters?.()} />
+        {activeInput === 'search' && (
+          <InputGroup
+            small
+            autoFocus
+            className="dv-toolbar-input"
+            placeholder={t('search.placeholder')}
+            value={search}
+            onChange={(e) => updateSearch(e.target.value)}
+          />
         )}
-        <Popover
+        {activeInput === 'filter' && (
+          <InputGroup
+            small
+            autoFocus
+            className="dv-toolbar-input"
+            placeholder={t('expression.placeholder')}
+            value={expression}
+            intent={expressionError ? 'danger' : 'none'}
+            onChange={(e) => updateExpression(e.target.value)}
+          />
+        )}
+        <div className="dv-table-toolbar-right">
+          {(search || expression || (controlledFilters && Object.keys(controlledFilters).length > 0)) && (
+            <Button small minimal icon="filter-remove" onClick={handleClearAll} />
+          )}
+          <Popover
           position={Position.BOTTOM_RIGHT}
           content={
             <Menu>
@@ -349,7 +423,13 @@ export const DataTable: React.FC<DataTableProps> = ({
             </Menu>
           }
         >
-          <Button small icon="export" rightIcon="caret-down" text="Copy / Export" />
+          <Button
+            small
+            minimal
+            icon="export"
+            title="Copy / Export"
+            aria-label="Copy / Export"
+          />
         </Popover>
         {enablePreview && (
           <ButtonGroup minimal>
@@ -357,11 +437,12 @@ export const DataTable: React.FC<DataTableProps> = ({
               small
               active={previewOpen}
               icon="panel-stats"
-              onClick={() => setPreviewOpen((p) => !p)}
+              onClick={togglePreview}
               title={t('preview.title')}
             />
           </ButtonGroup>
         )}
+        </div>
       </div>
 
       {expressionError && <div className="dv-expr-error">{expressionError}</div>}

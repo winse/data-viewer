@@ -190,6 +190,10 @@
 }
 .dv-split-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; }
 .dv-split-handle:hover, .dv-split-pane.is-dragging .dv-split-handle { background: var(--vscode-focusBorder, #007acc); }
+.dv-split-pane.is-dragging { user-select: none; }
+.dv-split-pane.is-dragging * { user-select: none !important; }
+.dv-split-horizontal.is-dragging { cursor: col-resize; }
+.dv-split-vertical.is-dragging { cursor: row-resize; }
 
 .dv-split-primary .panel { background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.02)); }
 .dv-split-primary .panel .panel-header {
@@ -201,6 +205,10 @@
   border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.18));
   background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.02));
 }
+/* The SectionCard is followed by .panel-footer, so Blueprint's
+   .bp6-section-card:not(:last-child) border-bottom stacks with the footer's
+   border-top and renders as a 2px divider. Keep only one 1px line. */
+.schema-section-container .panel-card:not(:last-child) { border-bottom: none; }
 
 /* DataTable Studio Container */
 .dv-table-container {
@@ -231,6 +239,17 @@
 }
 .dv-table-toolbar .bp6-input-group .bp6-input:focus {
   box-shadow: inset 0 0 0 1px var(--vscode-focusBorder, #007acc);
+}
+/* The active search/filter input fills the remaining toolbar row. */
+.dv-table-toolbar .dv-toolbar-input {
+  flex: 1;
+  min-width: 0;
+}
+.dv-table-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .dv-table-grid-wrap {
@@ -300,7 +319,14 @@
 }
 .dv-pagination-left, .dv-pagination-center, .dv-pagination-right { display: flex; align-items: center; gap: 6px; }
 .dv-pagination-label, .dv-pagination-count { color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9)); font-variant-numeric: tabular-nums; }
-.dv-pagination-select select { height: 22px !important; font-size: 11.5px !important; padding: 0 20px 0 6px !important; }
+.dv-pagination-select select { height: 22px !important; font-size: 11.5px !important; line-height: 20px !important; padding: 0 20px 0 6px !important; }
+/* Blueprint positions the select caret with a hard-coded top offset for its
+   30px-tall select; recenter it for the compact 22px pagination bar. */
+.dv-pagination .dv-pagination-select .bp6-icon {
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+}
 .dv-pagination-indicator { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-variant-numeric: tabular-nums; }
 .dv-pagination-sep { opacity: 0.5; }
 

@@ -4,6 +4,8 @@ import {
   NonIdealState,
   ProgressBar,
   Spinner,
+  Tooltip,
+  type IconName,
 } from '@blueprintjs/core';
 import React, { useState } from 'react';
 import { type UseDataViewerReturn } from '../hooks/useDataViewer';
@@ -24,6 +26,8 @@ export interface ThemedDataViewerProps {
   locale?: string;
 }
 
+type ViewMode = 'both' | 'schema' | 'records' | 'metadata';
+
 export const ThemedDataViewer: React.FC<ThemedDataViewerProps> = ({ children, locale }) => (
   <ThemedShell locale={locale}>{children}</ThemedShell>
 );
@@ -36,10 +40,19 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
   data,
 }) => {
   const { t, locale, setLocale } = useI18n();
-  const [viewMode, setViewMode] = useState<'both' | 'schema' | 'records' | 'metadata'>('both');
+  const [viewMode, setViewMode] = useState<ViewMode>('both');
   const viewModePreferenceReceivedRef = React.useRef(false);
 
   const { loading, fetchingPage, error, progress, total, totalMatched, mode, prunedRowGroups, totalRowGroups } = data;
+
+  const viewOptions: { mode: ViewMode; icon: IconName; label: string }[] = [
+    { mode: 'both', icon: 'layout-grid', label: t('view.both') },
+    { mode: 'schema', icon: 'diagram-tree', label: t('view.schema') },
+    { mode: 'records', icon: 'th-list', label: t('view.records') },
+    ...(metadataPanel
+      ? [{ mode: 'metadata' as const, icon: 'info-sign' as const, label: t('view.metadata') }]
+      : []),
+  ];
 
   React.useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -101,50 +114,47 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
 
         <div className="dv-topbar-right">
           <div className="dv-segmented">
-            <button
-              type="button"
-              className={`dv-seg-btn ${viewMode === 'both' ? 'is-active' : ''}`}
-              onClick={() => setViewMode('both')}
-            >
-              <Icon icon="layout-grid" size={12} />
-              <span>{t('view.both')}</span>
-            </button>
-            <button
-              type="button"
-              className={`dv-seg-btn ${viewMode === 'schema' ? 'is-active' : ''}`}
-              onClick={() => setViewMode('schema')}
-            >
-              <Icon icon="diagram-tree" size={12} />
-              <span>{t('view.schema')}</span>
-            </button>
-            <button
-              type="button"
-              className={`dv-seg-btn ${viewMode === 'records' ? 'is-active' : ''}`}
-              onClick={() => setViewMode('records')}
-            >
-              <Icon icon="th-list" size={12} />
-              <span>{t('view.records')}</span>
-            </button>
-            {metadataPanel && (
-              <button
-                type="button"
-                className={`dv-seg-btn ${viewMode === 'metadata' ? 'is-active' : ''}`}
-                onClick={() => setViewMode('metadata')}
-              >
-                <Icon icon="info-sign" size={12} />
-                <span>{t('view.metadata')}</span>
-              </button>
-            )}
+            {viewOptions.map((option) => {
+              const isActive = viewMode === option.mode;
+              return (
+                <Tooltip
+                  key={option.mode}
+                  content={option.label}
+                  placement="bottom"
+                  hoverOpenDelay={400}
+                  compact
+                  disabled={isActive}
+                >
+                  <button
+                    type="button"
+                    className={`dv-seg-btn ${isActive ? 'is-active' : ''}`}
+                    aria-label={option.label}
+                    aria-pressed={isActive}
+                    onClick={() => setViewMode(option.mode)}
+                  >
+                    <Icon icon={option.icon} size={12} />
+                    {isActive && <span>{option.label}</span>}
+                  </button>
+                </Tooltip>
+              );
+            })}
           </div>
 
-          <Button
-            small
-            minimal
-            className="dv-lang-btn"
-            onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}
+          <Tooltip
+            content={locale === 'zh' ? 'English' : '中文'}
+            placement="bottom"
+            hoverOpenDelay={400}
+            compact
           >
-            {locale === 'zh' ? 'EN' : '中文'}
-          </Button>
+            <Button
+              small
+              minimal
+              className="dv-lang-btn"
+              icon={<Icon icon="translate" size={12} />}
+              aria-label={locale === 'zh' ? 'Switch to English' : '切换到中文'}
+              onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}
+            />
+          </Tooltip>
         </div>
       </header>
 
