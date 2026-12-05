@@ -13,6 +13,7 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get('theme') || 'dark';
 document.body.className = theme === 'light' ? 'vscode-light' : 'vscode-dark';
 
+let mockClip = '';
 const mockRows = Array.from({ length: 120 }, (_, i) => ({
   id: i + 1,
   event_time: new Date(1700000000000 + i * 60000).toISOString(),
@@ -79,6 +80,15 @@ window.vscode = {
               },
             }),
           );
+        } else if (method === 'clipboard.write') {
+          mockClip = p?.text ?? '';
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'rpc.response', requestId, result: { ok: true } } }),
+          );
+        } else if (method === 'clipboard.read') {
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'rpc.response', requestId, result: { text: mockClip } } }),
+          );
         }
       }, 10);
     }
@@ -108,6 +118,11 @@ const SandboxApp: React.FC = () => {
             search={data.search}
             expression={data.expression}
             expressionError={data.expressionError}
+            pinnedCount={data.pinnedCount}
+            stagingEditMode={data.stagingEditMode}
+            editOverlay={data.editOverlay}
+            modifiedCellCount={data.modifiedCellCount}
+            rpcClient={data.rpcClient}
             onPageChange={data.setPage}
             onPageSizeChange={data.setPageSize}
             onSortChange={data.setSort}
@@ -115,6 +130,15 @@ const SandboxApp: React.FC = () => {
             onSearchChange={data.setSearch}
             onExpressionChange={data.setExpression}
             onClearFilters={data.clearFilters}
+            onPinnedCountChange={data.setPinnedCount}
+            onStagingEditModeChange={data.setStagingEditMode}
+            onApplyStagedPatches={data.applyStagedPatches}
+            onResetStagedEdits={data.resetStagedEdits}
+            onUndo={data.undo}
+            onRedo={data.redo}
+            onNotifyToast={data.notifyToast}
+            onCopyToClipboard={data.copyToHostClipboard}
+            onReadFromClipboard={data.readFromHostClipboard}
             onFetchColumnStats={data.fetchColumnStats}
             onStreamExport={data.streamExport}
           />

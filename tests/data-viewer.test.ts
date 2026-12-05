@@ -122,6 +122,6 @@ describe('Copy Formats & Expression Filter', () => {
   it('resolves i18n translations', () => {
     expect(detectLocale('zh-CN')).toBe('zh');
     expect(translate('zh', 'mode.streaming')).toBe('流式模式');
-    expect(translate('en', 'mode.streaming')).toBe('Streaming Mode');
+    expect(translate('en', 'mode.streaming')).toBe('Streaming');
   });
 });

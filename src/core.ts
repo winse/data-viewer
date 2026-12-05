@@ -10,6 +10,9 @@ export type {
   ColumnStatsResult,
   ExportStreamParams,
   ExportStreamResult,
+  ClipboardWriteParams,
+  ClipboardWriteResult,
+  ClipboardReadResult,
   RpcMethod,
   RpcMethodMap,
   RpcRequestMessage,
@@ -46,3 +49,14 @@ export {
 } from './utils/copyFormats';
 
 export { compileExpressionFilter } from './utils/expressionFilter';
+
+export { parseDelimitedBlock, coercePastedValue } from './utils/tsvParser';
+
+export {
+  cloneOverlay,
+  applyCellPatches,
+  countOverlayCells,
+  isCellModified,
+  mergeRowsWithOverlay,
+} from './utils/sparseOverlay';
+export type { SerializedEditOverlay, CellPatch } from './utils/sparseOverlay';

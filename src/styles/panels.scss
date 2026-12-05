@@ -373,3 +373,59 @@
 .bar-chart-row.is-clickable { cursor: pointer; border-radius: 4px; padding: 1px 4px; }
 .bar-chart-row.is-clickable:hover { background: rgba(128, 128, 128, 0.1); }
 .dv-loading-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 10px; opacity: 0.8; }
+
+/* v1.1 Edit, History & Staging Overlay Additions */
+.dv-history-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding-right: 4px;
+  border-right: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+}
+
+.dv-edited-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(210, 153, 34, 0.18);
+  color: #d29922;
+}
+
+.dv-toast-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(14, 99, 156, 0.16);
+  color: var(--vscode-textLink-foreground, #1a73e8);
+  animation: dv-fade-in 0.14s ease-out;
+}
+
+@keyframes dv-fade-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Subtle top-right amber corner marker for staged modified cells */
+.dv-cell.is-modified {
+  position: relative;
+  background: rgba(210, 153, 34, 0.09) !important;
+}
+
+.dv-cell.is-modified::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 6px 6px 0;
+  border-color: transparent #d29922 transparent transparent;
+  pointer-events: none;
+}

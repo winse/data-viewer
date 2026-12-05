@@ -1,3 +1,5 @@
+import type { SerializedEditOverlay } from '../utils/sparseOverlay';
+
 /**
  * Unified Extension Host <-> Webview type-safe RPC protocol.
  * Supports requestId correlation, timeouts, and AbortController cancellation.
@@ -17,7 +19,6 @@ export interface MetadataResult {
   mode: ViewerDataMode;
   pageSize?: number;
   fileInfo?: Record<string, unknown>;
-  /** Optional format-specific metadata (e.g., Parquet rowGroups / KV metadata, Avro container header) */
   metadata?: Record<string, unknown>;
 }
 
@@ -35,7 +36,6 @@ export interface RowsFetchResult {
   totalMatched: number;
   offset: number;
   limit: number;
-  /** Optional Parquet predicate pushdown metric */
   prunedRowGroups?: number;
   totalRowGroups?: number;
 }
@@ -74,6 +74,8 @@ export interface ExportStreamParams {
   filters?: Record<string, string>;
   search?: string;
   expression?: string;
+  /** Optional staged cell modifications keyed by global row index */
+  overlay?: SerializedEditOverlay;
 }
 
 export interface ExportStreamResult {
@@ -82,11 +84,25 @@ export interface ExportStreamResult {
   cancelled?: boolean;
 }
 
+export interface ClipboardWriteParams {
+  text: string;
+}
+
+export interface ClipboardWriteResult {
+  ok: boolean;
+}
+
+export interface ClipboardReadResult {
+  text: string;
+}
+
 export interface RpcMethodMap {
   'metadata.get': { params: Record<string, never> | undefined; result: MetadataResult };
   'rows.fetch': { params: RowsFetchParams; result: RowsFetchResult };
   'column.stats': { params: ColumnStatsParams; result: ColumnStatsResult };
   'export.stream': { params: ExportStreamParams; result: ExportStreamResult };
+  'clipboard.write': { params: ClipboardWriteParams; result: ClipboardWriteResult };
+  'clipboard.read': { params: Record<string, never> | undefined; result: ClipboardReadResult };
 }
 
 export type RpcMethod = keyof RpcMethodMap;
@@ -248,4 +264,45 @@ export function createVscodeRpcClient(options: RpcClientOptions = {}): VscodeRpc
       pending.clear();
     },
   };
+}
+
+/**
+ * Universal VS Code <-> Browser clipboard helper.
+ * Uses RPC `clipboard.write` / `clipboard.read` when available, with legacy message & navigator fallback.
+ */
+export async function writeHostClipboard(text: string, rpc?: VscodeRpcClient | null): Promise<void> {
+  if (rpc) {
+    try {
+      await rpc.call('clipboard.write', { text }, { timeoutMs: 3000 });
+      return;
+    } catch {
+      // Fall through to legacy postMessage / navigator
+    }
+  }
+  if (typeof window !== 'undefined' && window.vscode) {
+    window.vscode.postMessage({ type: 'copyToClipboard', data: text });
+    return;
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+  }
+}
+
+export async function readHostClipboard(rpc?: VscodeRpcClient | null): Promise<string> {
+  if (rpc) {
+    try {
+      const res = await rpc.call('clipboard.read', undefined, { timeoutMs: 3000 });
+      return res.text ?? '';
+    } catch {
+      // Fall through to navigator.clipboard
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+    try {
+      return await navigator.clipboard.readText();
+    } catch {
+      return '';
+    }
+  }
+  return '';
 }

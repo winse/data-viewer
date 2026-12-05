@@ -43,7 +43,25 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('both');
   const viewModePreferenceReceivedRef = React.useRef(false);
 
-  const { loading, fetchingPage, error, progress, total, totalMatched, mode, prunedRowGroups, totalRowGroups } = data;
+  const {
+    loading,
+    fetchingPage,
+    error,
+    progress,
+    total,
+    totalMatched,
+    mode,
+    prunedRowGroups,
+    totalRowGroups,
+    modifiedCellCount,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    toastMessage,
+    undo,
+    redo,
+  } = data;
 
   const viewOptions: { mode: ViewMode; icon: IconName; label: string }[] = [
     { mode: 'both', icon: 'layout-grid', label: t('view.both') },
@@ -104,15 +122,54 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
               ? `${total.toLocaleString()} ${t('status.rows')}`
               : `${totalMatched.toLocaleString()} / ${total.toLocaleString()} ${t('status.rows')}`}
           </span>
+          {modifiedCellCount > 0 && (
+            <span className="dv-edited-pill">
+              {modifiedCellCount} {t('edit.modifiedCells')}
+            </span>
+          )}
           {prunedRowGroups !== undefined && prunedRowGroups > 0 && totalRowGroups !== undefined && (
             <span className="dv-topbar-stat">
               {t('status.pruned')}: {prunedRowGroups}/{totalRowGroups}
             </span>
           )}
           {fetchingPage && <Spinner size={14} />}
+          {toastMessage && <span className="dv-toast-pill">{toastMessage}</span>}
         </div>
 
         <div className="dv-topbar-right">
+          <div className="dv-history-group">
+            <Tooltip
+              content={canUndo && undoLabel ? `${t('edit.undo')}: ${undoLabel}` : t('edit.nothingToUndo')}
+              placement="bottom"
+              hoverOpenDelay={300}
+              compact
+            >
+              <Button
+                small
+                minimal
+                icon="undo"
+                disabled={!canUndo}
+                aria-label={t('edit.undo')}
+                onClick={undo}
+              />
+            </Tooltip>
+            <Tooltip
+              content={canRedo && redoLabel ? `${t('edit.redo')}: ${redoLabel}` : t('edit.nothingToRedo')}
+              placement="bottom"
+              hoverOpenDelay={300}
+              compact
+            >
+              <Button
+                small
+                minimal
+                icon="redo"
+                disabled={!canRedo}
+                aria-label={t('edit.redo')}
+                onClick={redo}
+              />
+            </Tooltip>
+          </div>
+
           <div className="dv-segmented">
             {viewOptions.map((option) => {
               const isActive = viewMode === option.mode;

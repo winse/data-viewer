@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createVscodeRpcClient,
+  readHostClipboard,
+  writeHostClipboard,
   type ColumnStatsResult,
   type ExportStreamParams,
   type ExportStreamResult,
@@ -9,8 +11,34 @@ import {
   type ViewerDataMode,
   type VscodeRpcClient,
 } from '../protocol/rpc';
+import { useHistoryStack } from '../shell/useHistoryStack';
 import { computeColumnStats } from '../utils/dataUtils';
 import { compileExpressionFilter } from '../utils/expressionFilter';
+import {
+  applyCellPatches,
+  countOverlayCells,
+  mergeRowsWithOverlay,
+  type CellPatch,
+  type SerializedEditOverlay,
+} from '../utils/sparseOverlay';
+
+export interface DataViewerHistorySnapshot {
+  sort: SortSpec | null;
+  filters: Record<string, string>;
+  search: string;
+  expression: string;
+  pinnedCount: number;
+  overlay: SerializedEditOverlay;
+}
+
+const INITIAL_HISTORY_SNAPSHOT: DataViewerHistorySnapshot = {
+  sort: null,
+  filters: {},
+  search: '',
+  expression: '',
+  pinnedCount: 0,
+  overlay: {},
+};
 
 export interface UseDataViewerOptions {
   enableStreaming?: boolean;
@@ -35,10 +63,20 @@ export interface UseDataViewerReturn {
   search: string;
   expression: string;
   expressionError: string | null;
+  pinnedCount: number;
+  stagingEditMode: boolean;
+  editOverlay: SerializedEditOverlay;
+  modifiedCellCount: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  toastMessage: string | null;
   metadata: Record<string, unknown> | null;
   prunedRowGroups?: number;
   totalRowGroups?: number;
   filteredRecords: Record<string, unknown>[];
+  rpcClient: VscodeRpcClient | null;
   setPage: (page: number) => void;
   setPageSize: (size: number) => void;
   setSort: (sort: SortSpec | null) => void;
@@ -46,8 +84,20 @@ export interface UseDataViewerReturn {
   clearFilters: () => void;
   setSearch: (search: string) => void;
   setExpression: (expr: string) => void;
+  setPinnedCount: (count: number) => void;
+  setStagingEditMode: (enabled: boolean) => void;
+  applyStagedPatches: (patches: CellPatch[], label: string) => void;
+  resetStagedEdits: () => void;
+  undo: () => void;
+  redo: () => void;
+  notifyToast: (msg: string) => void;
+  copyToHostClipboard: (text: string, toastLabel?: string) => Promise<void>;
+  readFromHostClipboard: () => Promise<string>;
   fetchColumnStats: (column: string) => Promise<ColumnStatsResult>;
-  streamExport: (format: ExportStreamParams['format'], scope: ExportStreamParams['scope']) => Promise<ExportStreamResult | null>;
+  streamExport: (
+    format: ExportStreamParams['format'],
+    scope: ExportStreamParams['scope'],
+  ) => Promise<ExportStreamResult | null>;
 }
 
 export function useDataViewer(
@@ -56,7 +106,7 @@ export function useDataViewer(
 ): UseDataViewerReturn {
   const enableStreaming = options.enableStreaming ?? true;
   const [schema, setSchema] = useState<any>(null);
-  const [records, setRecords] = useState<Record<string, unknown>[]>([]);
+  const [rawRecords, setRawRecords] = useState<Record<string, unknown>[]>([]);
   const [header, setHeader] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchingPage, setFetchingPage] = useState(false);
@@ -67,18 +117,30 @@ export function useDataViewer(
   const [mode, setMode] = useState<ViewerDataMode>('client');
   const [page, setPageState] = useState(0);
   const [pageSize, setPageSizeState] = useState(options.defaultPageSize ?? 100);
-  const [sort, setSortState] = useState<SortSpec | null>(null);
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const [search, setSearchState] = useState('');
-  const [expression, setExpressionState] = useState('');
+  const [stagingEditMode, setStagingEditModeState] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [metadata, setMetadata] = useState<Record<string, unknown> | null>(null);
   const [prunedRowGroups, setPrunedRowGroups] = useState<number | undefined>(undefined);
   const [totalRowGroups, setTotalRowGroups] = useState<number | undefined>(undefined);
+
+  const history = useHistoryStack<DataViewerHistorySnapshot>(INITIAL_HISTORY_SNAPSHOT, 50, 400);
+  const { sort, filters, search, expression, pinnedCount, overlay: editOverlay } = history.state;
+  const stateRef = useRef(history.state);
+  stateRef.current = history.state;
 
   const rpcRef = useRef<VscodeRpcClient | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamingInitializedRef = useRef(false);
   const skipNextFetchRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const notifyToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 2400);
+  }, []);
 
   useEffect(() => {
     const rpc = createVscodeRpcClient({ defaultTimeoutMs: 60000 });
@@ -99,12 +161,13 @@ export function useDataViewer(
           break;
         case 'data':
           setSchema(message.schema);
-          setRecords(message.records || []);
+          setRawRecords(message.records || []);
           setHeader(message.header || []);
           setTotal(message.total ?? (message.records?.length || 0));
           setTotalMatched(message.total ?? (message.records?.length || 0));
           if (message.metadata) setMetadata(message.metadata);
           setMode('client');
+          history.reset(INITIAL_HISTORY_SNAPSHOT, 'Initial');
           setLoading(false);
           setError(null);
           break;
@@ -133,7 +196,7 @@ export function useDataViewer(
           setMode(meta.mode);
           setPageSizeState(initialPageSize);
           if (meta.metadata) setMetadata(meta.metadata);
-          // Render Schema & Metadata immediately without blocking on rows!
+          history.reset(INITIAL_HISTORY_SNAPSHOT, 'Initial');
           setLoading(false);
           setError(null);
 
@@ -141,7 +204,7 @@ export function useDataViewer(
           skipNextFetchRef.current = true;
           setFetchingPage(true);
           return rpc.call('rows.fetch', { offset: 0, limit: fetchLimit }, { timeoutMs: 60000 }).then((res) => {
-            setRecords(res.rows);
+            setRawRecords(res.rows);
             setTotalMatched(res.totalMatched);
             setPrunedRowGroups(res.prunedRowGroups);
             setTotalRowGroups(res.totalRowGroups);
@@ -169,6 +232,7 @@ export function useDataViewer(
     return () => {
       window.removeEventListener('message', handleMessage);
       abortRef.current?.abort();
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       rpc.dispose();
     };
   }, [label, enableStreaming]);
@@ -183,7 +247,7 @@ export function useDataViewer(
       rpcRef.current
         .call('rows.fetch', params, { signal: ctrl.signal, timeoutMs: 60000 })
         .then((res) => {
-          setRecords(res.rows);
+          setRawRecords(res.rows);
           setTotalMatched(res.totalMatched);
           setPrunedRowGroups(res.prunedRowGroups);
           setTotalRowGroups(res.totalRowGroups);
@@ -214,6 +278,14 @@ export function useDataViewer(
       expression,
     });
   }, [mode, page, pageSize, sort, filters, search, expression, fetchStreamingSlice]);
+
+  // Apply SparseEditOverlay on top of rawRecords
+  const records = useMemo(() => {
+    const sliceOffset = mode === 'streaming' ? page * pageSize : 0;
+    return mergeRowsWithOverlay(rawRecords, editOverlay, sliceOffset);
+  }, [rawRecords, editOverlay, mode, page, pageSize]);
+
+  const modifiedCellCount = useMemo(() => countOverlayCells(editOverlay), [editOverlay]);
 
   const { compiledExpr, expressionError } = useMemo(() => {
     if (!expression.trim()) return { compiledExpr: null, expressionError: null };
@@ -272,32 +344,125 @@ export function useDataViewer(
     setPageSizeState(Math.max(10, s));
     setPageState(0);
   }, []);
-  const setSort = useCallback((s: SortSpec | null) => {
-    setSortState(s);
-    setPageState(0);
-  }, []);
-  const setColumnFilter = useCallback((col: string, val: string) => {
-    setFilters((prev) => {
-      const next = { ...prev };
-      if (!val.trim()) delete next[col];
-      else next[col] = val;
-      return next;
-    });
-    setPageState(0);
-  }, []);
+
+  const setSort = useCallback(
+    (s: SortSpec | null) => {
+      const cur = stateRef.current;
+      const lbl = s ? `Sort ${s.column} (${s.direction})` : 'Clear sort';
+      history.pushState({ ...cur, sort: s }, lbl);
+      setPageState(0);
+    },
+    [history],
+  );
+
+  const setColumnFilter = useCallback(
+    (col: string, val: string) => {
+      const cur = stateRef.current;
+      const nextFilters = { ...cur.filters };
+      if (!val.trim()) delete nextFilters[col];
+      else nextFilters[col] = val;
+      history.pushState(
+        { ...cur, filters: nextFilters },
+        val.trim() ? `Filter ${col}` : `Clear filter ${col}`,
+        `filter:${col}`,
+      );
+      setPageState(0);
+    },
+    [history],
+  );
+
   const clearFilters = useCallback(() => {
-    setFilters({});
-    setSearchState('');
-    setExpressionState('');
+    const cur = stateRef.current;
+    history.pushState({ ...cur, filters: {}, search: '', expression: '' }, 'Clear all filters');
     setPageState(0);
-  }, []);
-  const setSearch = useCallback((q: string) => {
-    setSearchState(q);
-    setPageState(0);
-  }, []);
-  const setExpression = useCallback((e: string) => {
-    setExpressionState(e);
-    setPageState(0);
+  }, [history]);
+
+  const setSearch = useCallback(
+    (q: string) => {
+      const cur = stateRef.current;
+      history.pushState({ ...cur, search: q }, q ? `Search "${q}"` : 'Clear search', 'search');
+      setPageState(0);
+    },
+    [history],
+  );
+
+  const setExpression = useCallback(
+    (e: string) => {
+      const cur = stateRef.current;
+      history.pushState({ ...cur, expression: e }, e ? 'Filter expression' : 'Clear expression', 'expression');
+      setPageState(0);
+    },
+    [history],
+  );
+
+  const setPinnedCount = useCallback(
+    (count: number) => {
+      const cur = stateRef.current;
+      history.pushState(
+        { ...cur, pinnedCount: Math.max(0, count) },
+        count > 0 ? `Pin ${count} col(s)` : 'Unpin columns',
+      );
+    },
+    [history],
+  );
+
+  const setStagingEditMode = useCallback(
+    (enabled: boolean) => {
+      setStagingEditModeState(enabled);
+      notifyToast(enabled ? 'Staging Edit Mode ON' : 'Staging Edit Mode OFF');
+    },
+    [notifyToast],
+  );
+
+  const applyStagedPatches = useCallback(
+    (patches: CellPatch[], actionLabel: string) => {
+      if (patches.length === 0) return;
+      const cur = stateRef.current;
+      const sliceOffset = mode === 'streaming' ? page * pageSize : 0;
+      const nextOverlay = applyCellPatches(cur.overlay, patches, (globalRowIdx, col) => {
+        const localIdx = globalRowIdx - sliceOffset;
+        if (localIdx >= 0 && localIdx < rawRecords.length) {
+          return rawRecords[localIdx]?.[col];
+        }
+        return undefined;
+      });
+      history.pushState({ ...cur, overlay: nextOverlay }, actionLabel);
+      notifyToast(actionLabel);
+    },
+    [history, mode, page, pageSize, rawRecords, notifyToast],
+  );
+
+  const resetStagedEdits = useCallback(() => {
+    const cur = stateRef.current;
+    if (Object.keys(cur.overlay).length === 0) return;
+    history.pushState({ ...cur, overlay: {} }, 'Discard staged edits');
+    notifyToast('Discarded staged edits');
+  }, [history, notifyToast]);
+
+  const undo = useCallback(() => {
+    const res = history.undo();
+    if (res) {
+      notifyToast(`Undo: ${res.label}`);
+    }
+  }, [history, notifyToast]);
+
+  const redo = useCallback(() => {
+    const res = history.redo();
+    if (res) {
+      notifyToast(`Redo: ${res.label}`);
+    }
+  }, [history, notifyToast]);
+
+  const copyToHostClipboard = useCallback(
+    async (text: string, toastLabel?: string) => {
+      await writeHostClipboard(text, rpcRef.current);
+      if (toastLabel) notifyToast(toastLabel);
+    },
+    [notifyToast],
+  );
+
+  const readFromHostClipboard = useCallback(async (): Promise<string> => {
+    return readHostClipboard(rpcRef.current);
   }, []);
 
   const fetchColumnStats = useCallback(
@@ -316,7 +481,15 @@ export function useDataViewer(
       scope: ExportStreamParams['scope'],
     ): Promise<ExportStreamResult | null> => {
       if (rpcRef.current && streamingInitializedRef.current) {
-        return rpcRef.current.call('export.stream', { format, scope, sort, filters, search, expression });
+        return rpcRef.current.call('export.stream', {
+          format,
+          scope,
+          sort,
+          filters,
+          search,
+          expression,
+          overlay: Object.keys(editOverlay).length > 0 ? editOverlay : undefined,
+        });
       }
       const rowsToExport = scope === 'filtered' ? filteredRecords : records;
       window.vscode?.postMessage({
@@ -325,7 +498,7 @@ export function useDataViewer(
       });
       return { rowCount: rowsToExport.length };
     },
-    [sort, filters, search, expression, filteredRecords, records],
+    [sort, filters, search, expression, editOverlay, filteredRecords, records],
   );
 
   return {
@@ -346,10 +519,20 @@ export function useDataViewer(
     search,
     expression,
     expressionError,
+    pinnedCount,
+    stagingEditMode,
+    editOverlay,
+    modifiedCellCount,
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
+    undoLabel: history.undoLabel,
+    redoLabel: history.redoLabel,
+    toastMessage,
     metadata,
     prunedRowGroups,
     totalRowGroups,
     filteredRecords,
+    rpcClient: rpcRef.current,
     setPage,
     setPageSize,
     setSort,
@@ -357,6 +540,15 @@ export function useDataViewer(
     clearFilters,
     setSearch,
     setExpression,
+    setPinnedCount,
+    setStagingEditMode,
+    applyStagedPatches,
+    resetStagedEdits,
+    undo,
+    redo,
+    notifyToast,
+    copyToHostClipboard,
+    readFromHostClipboard,
     fetchColumnStats,
     streamExport,
   };

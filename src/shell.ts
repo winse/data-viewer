@@ -11,9 +11,35 @@ export { StatusBar } from './shell/StatusBar';
 export type { StatusBarItem, StatusBarProps } from './shell/StatusBar';
 export { useKeyboardShortcuts } from './shell/useKeyboardShortcuts';
 export type { ShortcutMap } from './shell/useKeyboardShortcuts';
+export {
+  createHistoryState,
+  pushHistoryEntry,
+  stepUndo,
+  stepRedo,
+  useHistoryStack,
+} from './shell/useHistoryStack';
+export type {
+  HistoryEntry,
+  HistoryEngineState,
+  PushHistoryOptions,
+  UseHistoryStackReturn,
+} from './shell/useHistoryStack';
+export {
+  isEditableElement,
+  hasNonEmptyDomSelection,
+  resolveShortcutEditAction,
+  replaceEditableSelection,
+  useEditCommands,
+} from './shell/useEditCommands';
+export type { EditActionKind, EditCommandHandlers } from './shell/useEditCommands';
 export { I18nProvider, useI18n, detectLocale, translate } from './i18n';
 export type { Locale } from './i18n';
-export { createVscodeRpcClient, RpcError } from './protocol/rpc';
+export {
+  createVscodeRpcClient,
+  writeHostClipboard,
+  readHostClipboard,
+  RpcError,
+} from './protocol/rpc';
 export type {
   ViewerDataMode,
   SortSpec,
@@ -25,6 +51,9 @@ export type {
   ColumnStatsResult,
   ExportStreamParams,
   ExportStreamResult,
+  ClipboardWriteParams,
+  ClipboardWriteResult,
+  ClipboardReadResult,
   RpcMethod,
   RpcMethodMap,
   RpcRequestMessage,
