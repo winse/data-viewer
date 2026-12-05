@@ -403,6 +403,15 @@ export const DataTable: React.FC<DataTableProps> = ({
     setEditingCell(null);
   }, [page, pageSize, controlledSort, search, expression, controlledFilters]);
 
+  // Auto-reveal Search / Expression toolbar input when Undo/Redo restores a non-empty query
+  useEffect(() => {
+    if (search && activeInput !== 'search') {
+      setActiveInput('search');
+    } else if (!search && expression && activeInput !== 'filter') {
+      setActiveInput('filter');
+    }
+  }, [search, expression]);
+
   useEffect(() => {
     setColumnWidths((prev) =>
       header.map((col, i) => prev[i] ?? Math.min(260, Math.max(120, col.length * 10 + 48))),
@@ -955,25 +964,29 @@ export const DataTable: React.FC<DataTableProps> = ({
           onClick={toggleStagingEditMode}
         />
         {activeInput === 'search' && (
-          <InputGroup
-            small
-            autoFocus
-            className="dv-toolbar-input"
-            placeholder={t('search.placeholder')}
-            value={search}
-            onChange={(e) => updateSearch(e.target.value)}
-          />
+          <div className="dv-toolbar-input" data-history-managed="true">
+            <InputGroup
+              small
+              autoFocus
+              fill
+              placeholder={t('search.placeholder')}
+              value={search}
+              onChange={(e) => updateSearch(e.target.value)}
+            />
+          </div>
         )}
         {activeInput === 'filter' && (
-          <InputGroup
-            small
-            autoFocus
-            className="dv-toolbar-input"
-            placeholder={t('expression.placeholder')}
-            value={expression}
-            intent={expressionError ? 'danger' : 'none'}
-            onChange={(e) => updateExpression(e.target.value)}
-          />
+          <div className="dv-toolbar-input" data-history-managed="true">
+            <InputGroup
+              small
+              autoFocus
+              fill
+              placeholder={t('expression.placeholder')}
+              value={expression}
+              intent={expressionError ? 'danger' : 'none'}
+              onChange={(e) => updateExpression(e.target.value)}
+            />
+          </div>
         )}
         <div className="dv-table-toolbar-right">
           {modifiedCellCount > 0 && onResetStagedEdits && (

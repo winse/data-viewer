@@ -26,6 +26,7 @@ export type {
 } from './shell/useHistoryStack';
 export {
   isEditableElement,
+  isHistoryManagedElement,
   hasNonEmptyDomSelection,
   resolveShortcutEditAction,
   replaceEditableSelection,
