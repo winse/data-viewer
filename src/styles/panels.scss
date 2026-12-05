@@ -429,3 +429,64 @@
   border-color: transparent #d29922 transparent transparent;
   pointer-events: none;
 }
+
+/* Inline Cell Editor (Double-Click / F2) */
+.dv-table-grid-wrap .bp6-table-cell.is-editing {
+  padding: 0 !important;
+  z-index: 8;
+}
+
+.dv-inline-editor-wrap {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px 0 8px;
+  gap: 3px;
+  background: var(--vscode-input-background, var(--vscode-editor-background, #ffffff));
+  box-shadow: inset 0 0 0 1.5px var(--vscode-focusBorder, #007acc);
+}
+
+.dv-inline-editor-wrap.is-invalid {
+  box-shadow: inset 0 0 0 1.5px #f85149;
+  background: rgba(248, 81, 73, 0.06);
+}
+
+.dv-inline-cell-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  padding: 0;
+  background: transparent;
+  color: var(--vscode-input-foreground, var(--vscode-editor-foreground, inherit));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.dv-inline-null-btn,
+.dv-inline-bool-btn {
+  flex-shrink: 0;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 3px;
+  background: rgba(128, 128, 128, 0.1);
+  color: var(--vscode-descriptionForeground, inherit);
+  font-family: monospace;
+  font-size: 9.5px;
+  line-height: 14px;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+
+.dv-inline-null-btn:hover,
+.dv-inline-bool-btn:hover {
+  opacity: 1;
+  background: rgba(14, 99, 156, 0.18);
+  border-color: var(--vscode-focusBorder, #007acc);
+  color: var(--vscode-textLink-foreground, #1a73e8);
+}

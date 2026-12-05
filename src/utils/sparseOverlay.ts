@@ -1,3 +1,5 @@
+import { areCellValuesEqual } from './inlineCellEditor';
+
 /**
  * Sparse Edit Overlay for non-destructive staging edits over read-only binary datasets
  * (Parquet / Avro) in both Client Mode and Host Streaming Mode.
@@ -21,7 +23,7 @@ export function cloneOverlay(overlay: SerializedEditOverlay): SerializedEditOver
 
 /**
  * Applies a batch of cell patches onto an existing overlay, automatically pruning
- * entries that revert back to the original base value when `baseRowLookup` is provided.
+ * entries that revert back to the original base value when `baseValueLookup` is provided.
  */
 export function applyCellPatches(
   overlay: SerializedEditOverlay,
@@ -33,7 +35,7 @@ export function applyCellPatches(
   for (const { rowIndex, column, value } of patches) {
     if (rowIndex < 0) continue;
     const baseVal = baseValueLookup ? baseValueLookup(rowIndex, column) : undefined;
-    if (baseValueLookup !== undefined && Object.is(baseVal, value)) {
+    if (baseValueLookup !== undefined && areCellValuesEqual(baseVal, value)) {
       if (next[rowIndex]) {
         delete next[rowIndex][column];
         if (Object.keys(next[rowIndex]).length === 0) {

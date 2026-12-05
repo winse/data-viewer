@@ -36,6 +36,14 @@ export {
 export { compileExpressionFilter } from './utils/expressionFilter';
 export { parseDelimitedBlock, coercePastedValue } from './utils/tsvParser';
 export {
+  resolveColumnTypeHint,
+  canInlineEditCell,
+  formatValueForInlineEdit,
+  parseInlineEditValue,
+  areCellValuesEqual,
+} from './utils/inlineCellEditor';
+export type { InlineParseResult } from './utils/inlineCellEditor';
+export {
   cloneOverlay,
   applyCellPatches,
   countOverlayCells,
