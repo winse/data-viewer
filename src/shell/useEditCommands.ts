@@ -16,16 +16,6 @@ export function isEditableElement(target: EventTarget | Element | null): target 
   return false;
 }
 
-/**
- * Returns true when an editable input/textarea opts into the application's unified
- * Undo/Redo history stack (e.g., controlled Search / Filter / Waterfall inputs) via
- * `data-history-managed="true"` on itself or an ancestor wrapper.
- */
-export function isHistoryManagedElement(target: EventTarget | Element | null): boolean {
-  if (!target || typeof (target as Element).closest !== 'function') return false;
-  return Boolean((target as Element).closest('[data-history-managed="true"]'));
-}
-
 export function hasNonEmptyDomSelection(): boolean {
   if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return false;
   const sel = window.getSelection();
@@ -83,9 +73,9 @@ export interface EditCommandHandlers {
 
 /**
  * Registers focus-aware keyboard (`Ctrl/Cmd+C/X/V/Z/Y`) and native DOM (`copy`/`cut`/`paste`)
- * listeners. Preserves native editing inside `<input>` / `<textarea>` (with VS Code host clipboard
- * fallback when Webview blocks clipboard access), while routing canvas-level actions—and Undo/Redo
- * on `data-history-managed="true"` controlled search/filter inputs—to the application's history stack.
+ * listeners. Preserves native input editing and native text Undo/Redo whenever focus is inside
+ * an `<input>` or `<textarea>` (with VS Code host clipboard fallback on Paste when Webview blocks
+ * clipboard access), and routes canvas-level shortcuts to the Explorer's semantic actions & history stack.
  */
 export function useEditCommands(handlers: EditCommandHandlers): void {
   const ref = useRef(handlers);
@@ -167,19 +157,8 @@ export function useEditCommands(handlers: EditCommandHandlers): void {
       const inEditable = isEditableElement(active);
 
       if (inEditable) {
-        // Controlled Search / Filter / Waterfall inputs opt into the app's unified Undo/Redo stack
-        if (action === 'undo' && isHistoryManagedElement(active) && ref.current.onUndo) {
-          e.preventDefault();
-          ref.current.onUndo();
-          return;
-        }
-        if (action === 'redo' && isHistoryManagedElement(active) && ref.current.onRedo) {
-          e.preventDefault();
-          ref.current.onRedo();
-          return;
-        }
-        // Inside other <input>/<textarea> (e.g. inline cell draft): keep native undo/redo/copy/cut.
-        // For Ctrl/Cmd+V in VS Code webviews where native paste event might not fire at all:
+        // Inside <input>/<textarea>: always keep native text editing and native Undo/Redo!
+        // Only provide Host RPC paste fallback if VS Code webview blocks the native paste event.
         if (action === 'paste' && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
           nativePasteHandled = false;
           setTimeout(() => {

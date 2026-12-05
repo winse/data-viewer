@@ -328,6 +328,17 @@ export const DataTable: React.FC<DataTableProps> = ({
   const pinnedCount = controlledPinnedCount ?? localPinned;
   const stagingEditMode = controlledStagingEditMode ?? localEditMode;
 
+  const [searchDraft, setSearchDraft] = useState(search);
+  const [exprDraft, setExprDraft] = useState(expression);
+
+  useEffect(() => {
+    setSearchDraft(search);
+  }, [search]);
+
+  useEffect(() => {
+    setExprDraft(expression);
+  }, [expression]);
+
   const columnTypeHints = useMemo(
     () => Object.fromEntries(header.map((col) => [col, resolveColumnTypeHint(schema, col)])),
     [schema, header],
@@ -964,29 +975,49 @@ export const DataTable: React.FC<DataTableProps> = ({
           onClick={toggleStagingEditMode}
         />
         {activeInput === 'search' && (
-          <div className="dv-toolbar-input" data-history-managed="true">
-            <InputGroup
-              small
-              autoFocus
-              fill
-              placeholder={t('search.placeholder')}
-              value={search}
-              onChange={(e) => updateSearch(e.target.value)}
-            />
-          </div>
+          <InputGroup
+            small
+            autoFocus
+            className="dv-toolbar-input"
+            placeholder={t('search.placeholder')}
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
+            onBlur={() => {
+              if (searchDraft !== search) updateSearch(searchDraft);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                if (searchDraft !== search) updateSearch(searchDraft);
+                (e.currentTarget as HTMLElement).blur();
+              } else if (e.key === 'Escape') {
+                setSearchDraft(search);
+                (e.currentTarget as HTMLElement).blur();
+              }
+            }}
+          />
         )}
         {activeInput === 'filter' && (
-          <div className="dv-toolbar-input" data-history-managed="true">
-            <InputGroup
-              small
-              autoFocus
-              fill
-              placeholder={t('expression.placeholder')}
-              value={expression}
-              intent={expressionError ? 'danger' : 'none'}
-              onChange={(e) => updateExpression(e.target.value)}
-            />
-          </div>
+          <InputGroup
+            small
+            autoFocus
+            className="dv-toolbar-input"
+            placeholder={t('expression.placeholder')}
+            value={exprDraft}
+            intent={expressionError ? 'danger' : 'none'}
+            onChange={(e) => setExprDraft(e.target.value)}
+            onBlur={() => {
+              if (exprDraft !== expression) updateExpression(exprDraft);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                if (exprDraft !== expression) updateExpression(exprDraft);
+                (e.currentTarget as HTMLElement).blur();
+              } else if (e.key === 'Escape') {
+                setExprDraft(expression);
+                (e.currentTarget as HTMLElement).blur();
+              }
+            }}
+          />
         )}
         <div className="dv-table-toolbar-right">
           {modifiedCellCount > 0 && onResetStagedEdits && (
