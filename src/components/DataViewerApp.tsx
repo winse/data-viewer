@@ -1,17 +1,22 @@
 import {
   Button,
   Icon,
+  Menu,
+  MenuDivider,
+  MenuItem,
   NonIdealState,
   ProgressBar,
   Spinner,
   Tooltip,
   type IconName,
 } from '@blueprintjs/core';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { type UseDataViewerReturn } from '../hooks/useDataViewer';
 import { useI18n } from '../i18n';
+import { readHostClipboard, writeHostClipboard } from '../protocol/rpc';
 import { SplitPane } from '../shell/SplitPane';
 import { ThemedShell } from '../shell/ThemedShell';
+import { isEditableElement, replaceEditableSelection } from '../shell/useEditCommands';
 
 export interface DataViewerAppProps {
   label: string;
@@ -28,6 +33,23 @@ export interface ThemedDataViewerProps {
 
 type ViewMode = 'both' | 'schema' | 'records' | 'metadata';
 
+type ShellContextMenuState =
+  | {
+      kind: 'editable';
+      x: number;
+      y: number;
+      el: HTMLInputElement | HTMLTextAreaElement;
+      selStart: number;
+      selEnd: number;
+      hasSelection: boolean;
+    }
+  | {
+      kind: 'selection';
+      x: number;
+      y: number;
+      text: string;
+    };
+
 export const ThemedDataViewer: React.FC<ThemedDataViewerProps> = ({ children, locale }) => (
   <ThemedShell locale={locale}>{children}</ThemedShell>
 );
@@ -41,6 +63,7 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
 }) => {
   const { t, locale, setLocale } = useI18n();
   const [viewMode, setViewMode] = useState<ViewMode>('both');
+  const [contextMenu, setContextMenu] = useState<ShellContextMenuState | null>(null);
   const viewModePreferenceReceivedRef = React.useRef(false);
 
   const {
@@ -61,6 +84,8 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
     toastMessage,
     undo,
     redo,
+    rpcClient,
+    notifyToast,
   } = data;
 
   const viewOptions: { mode: ViewMode; icon: IconName; label: string }[] = [
@@ -93,6 +118,94 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
     }
   }, [viewMode]);
 
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
+
+  const clampMenuPos = (clientX: number, clientY: number, menuWidth: number, menuHeight: number) => ({
+    x: Math.min(clientX, Math.max(8, window.innerWidth - menuWidth - 8)),
+    y: Math.min(clientY, Math.max(8, window.innerHeight - menuHeight - 8)),
+  });
+
+  const handleShellContextMenuCapture = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      isEditableElement(target) &&
+      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      const selStart = target.selectionStart ?? target.value.length;
+      const selEnd = target.selectionEnd ?? target.value.length;
+      const { x, y } = clampMenuPos(e.clientX, e.clientY, 204, 168);
+      setContextMenu({
+        kind: 'editable',
+        x,
+        y,
+        el: target,
+        selStart,
+        selEnd,
+        hasSelection: selEnd > selStart,
+      });
+    }
+  };
+
+  const handleShellContextMenu = (e: React.MouseEvent) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const domSelection = window.getSelection()?.toString() ?? '';
+    if (domSelection.trim().length > 0) {
+      const { x, y } = clampMenuPos(e.clientX, e.clientY, 204, 60);
+      setContextMenu({ kind: 'selection', x, y, text: domSelection });
+    } else {
+      setContextMenu(null);
+    }
+  };
+
+  const handleEditableCut = (ctx: Extract<ShellContextMenuState, { kind: 'editable' }>) => {
+    const selected = ctx.el.value.slice(ctx.selStart, ctx.selEnd);
+    if (!selected) return;
+    void writeHostClipboard(selected, rpcClient);
+    ctx.el.focus();
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    replaceEditableSelection(ctx.el, '');
+    notifyToast(locale === 'zh' ? '已剪切' : 'Cut to clipboard');
+  };
+
+  const handleEditableCopy = (ctx: Extract<ShellContextMenuState, { kind: 'editable' }>) => {
+    const selected = ctx.el.value.slice(ctx.selStart, ctx.selEnd);
+    if (!selected) return;
+    void writeHostClipboard(selected, rpcClient);
+    ctx.el.focus();
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    notifyToast(locale === 'zh' ? '已复制到剪贴板' : 'Copied to clipboard');
+  };
+
+  const handleEditablePaste = async (ctx: Extract<ShellContextMenuState, { kind: 'editable' }>) => {
+    const clipText = await readHostClipboard(rpcClient);
+    ctx.el.focus();
+    if (!clipText) {
+      notifyToast(locale === 'zh' ? '剪贴板为空' : 'Clipboard is empty');
+      return;
+    }
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    replaceEditableSelection(ctx.el, clipText);
+    notifyToast(locale === 'zh' ? '已粘贴' : 'Pasted');
+  };
+
   if (loading) {
     return (
       <div className="dv-loading-state">
@@ -108,7 +221,7 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
   }
 
   return (
-    <div className="dv-app-shell">
+    <div className="dv-app-shell" onContextMenuCapture={handleShellContextMenuCapture} onContextMenu={handleShellContextMenu}>
       <header className="dv-topbar">
         <div className="dv-topbar-left">
           <Icon icon="th" size={14} className="dv-topbar-icon" />
@@ -223,6 +336,75 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
         {viewMode === 'records' && <div className="dv-full-pane">{recordsPanel}</div>}
         {viewMode === 'metadata' && metadataPanel && <div className="dv-full-pane">{metadataPanel}</div>}
       </div>
+
+      {contextMenu && (
+        <div
+          className="dv-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <Menu>
+            {contextMenu.kind === 'editable' ? (
+              <>
+                <MenuItem
+                  icon="cut"
+                  text={locale === 'zh' ? '剪切' : 'Cut'}
+                  label="Ctrl/Cmd+X"
+                  disabled={!contextMenu.hasSelection}
+                  onClick={() => {
+                    handleEditableCut(contextMenu);
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuItem
+                  icon="clipboard"
+                  text={locale === 'zh' ? '复制' : 'Copy'}
+                  label="Ctrl/Cmd+C"
+                  disabled={!contextMenu.hasSelection}
+                  onClick={() => {
+                    handleEditableCopy(contextMenu);
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuItem
+                  icon="duplicate"
+                  text={locale === 'zh' ? '粘贴' : 'Paste'}
+                  label="Ctrl/Cmd+V"
+                  onClick={() => {
+                    const ctx = contextMenu;
+                    setContextMenu(null);
+                    void handleEditablePaste(ctx);
+                  }}
+                />
+                <MenuDivider />
+                <MenuItem
+                  icon="select"
+                  text={locale === 'zh' ? '全选' : 'Select All'}
+                  label="Ctrl/Cmd+A"
+                  onClick={() => {
+                    contextMenu.el.focus();
+                    contextMenu.el.select();
+                    setContextMenu(null);
+                  }}
+                />
+              </>
+            ) : (
+              <MenuItem
+                icon="clipboard"
+                text={locale === 'zh' ? '复制选中文本' : 'Copy Selection'}
+                label="Ctrl/Cmd+C"
+                onClick={() => {
+                  void writeHostClipboard(contextMenu.text, rpcClient);
+                  notifyToast(locale === 'zh' ? '已复制到剪贴板' : 'Copied to clipboard');
+                  setContextMenu(null);
+                }}
+              />
+            )}
+          </Menu>
+        </div>
+      )}
     </div>
   );
 };

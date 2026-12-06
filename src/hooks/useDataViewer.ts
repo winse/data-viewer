@@ -128,7 +128,9 @@ export function useDataViewer(
   const stateRef = useRef(history.state);
   stateRef.current = history.state;
 
-  const rpcRef = useRef<VscodeRpcClient | null>(null);
+  const rpc = useMemo(() => createVscodeRpcClient({ defaultTimeoutMs: 60000 }), []);
+  const rpcRef = useRef<VscodeRpcClient | null>(rpc);
+  rpcRef.current = rpc;
   const abortRef = useRef<AbortController | null>(null);
   const streamingInitializedRef = useRef(false);
   const skipNextFetchRef = useRef(false);
@@ -143,8 +145,6 @@ export function useDataViewer(
   }, []);
 
   useEffect(() => {
-    const rpc = createVscodeRpcClient({ defaultTimeoutMs: 60000 });
-    rpcRef.current = rpc;
 
     const handleMessage = (event: MessageEvent) => {
       const message = event.data;
@@ -532,7 +532,7 @@ export function useDataViewer(
     prunedRowGroups,
     totalRowGroups,
     filteredRecords,
-    rpcClient: rpcRef.current,
+    rpcClient: rpc,
     setPage,
     setPageSize,
     setSort,

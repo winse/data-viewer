@@ -490,3 +490,21 @@
   border-color: var(--vscode-focusBorder, #007acc);
   color: var(--vscode-textLink-foreground, #1a73e8);
 }
+
+
+.dv-context-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 196px;
+  border-radius: 6px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.28)));
+  background: var(--vscode-menu-background, var(--vscode-editor-background, #ffffff));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+  overflow: hidden;
+}
+
+.dv-context-menu .bp6-menu {
+  min-width: 196px;
+  background: transparent;
+  padding: 4px;
+}
