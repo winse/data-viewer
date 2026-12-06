@@ -185,8 +185,22 @@ export function useEditCommands(handlers: EditCommandHandlers): void {
       const inEditable = isEditableElement(active);
 
       if (inEditable) {
-        // Inside <input>/<textarea>: always keep native text editing and native Undo/Redo!
-        // Only provide Host RPC paste fallback if VS Code webview blocks the native paste event.
+        // Inside <input>/<textarea>: always stay within the input component's native text Undo/Redo.
+        // Explicitly invoke document.execCommand('undo' | 'redo') and stop propagation so VS Code's
+        // outer Webview keybinding forwarder cannot swallow Ctrl/Cmd+Z or Ctrl/Cmd+Y.
+        if (action === 'undo') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.execCommand?.('undo');
+          return;
+        }
+        if (action === 'redo') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.execCommand?.('redo');
+          return;
+        }
+        // Provide Host RPC paste fallback if VS Code webview blocks the native paste event.
         if (action === 'paste' && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
           nativePasteHandled = false;
           setTimeout(() => {
@@ -234,13 +248,13 @@ export function useEditCommands(handlers: EditCommandHandlers): void {
     window.addEventListener('copy', onCopyEvent);
     window.addEventListener('cut', onCutEvent);
     window.addEventListener('paste', onPasteEvent);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
 
     return () => {
       window.removeEventListener('copy', onCopyEvent);
       window.removeEventListener('cut', onCutEvent);
       window.removeEventListener('paste', onPasteEvent);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [handlers.enabled]);
 }
