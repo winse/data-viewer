@@ -41,24 +41,52 @@ export function resolveShortcutEditAction(e: {
   return null;
 }
 
-/** Inserts text at the active cursor/selection of an input or textarea and dispatches a React-compatible input event. */
+/**
+ * Inserts or deletes text at the active cursor/selection of an input or textarea.
+ * Prefers `document.execCommand('insertText' | 'delete')` so Chromium/Electron preserves
+ * the native input Ctrl/Cmd+Z & Ctrl/Cmd+Y undo/redo stack, falling back to native value
+ * setter + `input` event in non-browser/jsdom environments.
+ */
 export function replaceEditableSelection(
   el: HTMLInputElement | HTMLTextAreaElement,
   insertedText: string,
 ): void {
   const start = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? el.value.length;
-  const nextVal = el.value.slice(0, start) + insertedText + el.value.slice(end);
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-  if (nativeSetter) {
-    nativeSetter.call(el, nextVal);
-  } else {
-    el.value = nextVal;
+  const expectedVal = el.value.slice(0, start) + insertedText + el.value.slice(end);
+
+  if (typeof document !== 'undefined' && document.activeElement !== el) {
+    el.focus();
   }
-  const cursor = start + insertedText.length;
-  el.setSelectionRange(cursor, cursor);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.setSelectionRange(start, end);
+
+  let appliedViaExecCommand = false;
+  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+    try {
+      if (insertedText.length > 0) {
+        appliedViaExecCommand = document.execCommand('insertText', false, insertedText);
+      } else if (end > start) {
+        appliedViaExecCommand = document.execCommand('delete');
+      } else {
+        appliedViaExecCommand = true;
+      }
+    } catch {
+      appliedViaExecCommand = false;
+    }
+  }
+
+  if (!appliedViaExecCommand || el.value !== expectedVal) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (nativeSetter) {
+      nativeSetter.call(el, expectedVal);
+    } else {
+      el.value = expectedVal;
+    }
+    const cursor = start + insertedText.length;
+    el.setSelectionRange(cursor, cursor);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 }
 
 export interface EditCommandHandlers {

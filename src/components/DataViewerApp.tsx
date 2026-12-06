@@ -150,7 +150,7 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
       e.stopPropagation();
       const selStart = target.selectionStart ?? target.value.length;
       const selEnd = target.selectionEnd ?? target.value.length;
-      const { x, y } = clampMenuPos(e.clientX, e.clientY, 204, 168);
+      const { x, y } = clampMenuPos(e.clientX, e.clientY, 204, 240);
       setContextMenu({
         kind: 'editable',
         x,
@@ -348,6 +348,27 @@ export const DataViewerApp: React.FC<DataViewerAppProps> = ({
           <Menu>
             {contextMenu.kind === 'editable' ? (
               <>
+                <MenuItem
+                  icon="undo"
+                  text={locale === 'zh' ? '撤销' : 'Undo'}
+                  label="Ctrl/Cmd+Z"
+                  onClick={() => {
+                    contextMenu.el.focus();
+                    document.execCommand?.('undo');
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuItem
+                  icon="redo"
+                  text={locale === 'zh' ? '重做' : 'Redo'}
+                  label="Ctrl/Cmd+Y"
+                  onClick={() => {
+                    contextMenu.el.focus();
+                    document.execCommand?.('redo');
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuDivider />
                 <MenuItem
                   icon="cut"
                   text={locale === 'zh' ? '剪切' : 'Cut'}
