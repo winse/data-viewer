@@ -10,6 +10,7 @@
     "jsx": "react-jsx",
     "declaration": true,
     "declarationMap": true,
+    "sourceMap": true,
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,
